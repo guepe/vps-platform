@@ -2,16 +2,20 @@
 # Docker publishes ports around the host firewall. A plugin may only publish
 # a port on a loopback or private address; reach it publicly through Caddy.
 
-# compose_check_ports COMPOSE_FILE [ENV_FILE]
+# compose_check_ports COMPOSE_FILE [ENV_FILE] [ALLOWED_SERVICES]
 # Fails (naming the service and port) if a published port is not bound to a
-# loopback or private host address.
+# loopback or private host address. ALLOWED_SERVICES (space separated) may
+# publish publicly: only Caddy, the platform's entry point, is ever listed.
 compose_check_ports() {
-    local env_file="${2:-}" args=(-f "$1")
+    local env_file="${2:-}" allowed="${3:-}" args=(-f "$1")
     [[ -z "${env_file}" ]] || args=(--env-file "${env_file}" "${args[@]}")
     docker compose "${args[@]}" config --format json | python3 -I -c '
 import ipaddress, json, sys
+allowed = sys.argv[1].split()
 bad = []
 for name, svc in (json.load(sys.stdin).get("services") or {}).items():
+    if name in allowed:
+        continue
     for port in svc.get("ports") or []:
         if "published" not in port:
             continue
@@ -27,5 +31,5 @@ for name, svc in (json.load(sys.stdin).get("services") or {}).items():
 if bad:
     print("\n".join(bad), file=sys.stderr)
     sys.exit(1)
-'
+' "${allowed}"
 }

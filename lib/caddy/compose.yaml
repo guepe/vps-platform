@@ -1,0 +1,25 @@
+# Caddy, the platform's public entry point. Started only while a plugin
+# publishes a route; it is the one service allowed to publish ports 80 and 443.
+name: vps-platform-caddy
+services:
+  caddy:
+    image: caddy:2
+    container_name: vps-platform-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./routes.d:/etc/caddy/routes.d:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - proxy
+networks:
+  proxy:
+    name: ${PROXY_NETWORK:-vps-platform-proxy}
+    external: true
+volumes:
+  caddy_data: {}
+  caddy_config: {}

@@ -13,6 +13,7 @@ Commands:
   init     Prepare the VPS (run with sudo)
   status   Check that the platform is ready (run as the operator)
   plugin   list | install NAME | status NAME (run as the operator)
+  caddy    publish | unpublish | status (see: vps-platform caddy help)
   backup   setup | run | status | schedule (see: vps-platform backup help)
 USAGE
 }
@@ -34,6 +35,11 @@ case "${command}" in
         # shellcheck source=lib/plugins.sh
         . "${ROOT}/lib/plugins.sh"
         cmd_plugin "$@"
+        ;;
+    caddy)
+        # shellcheck source=lib/caddy.sh
+        . "${ROOT}/lib/caddy.sh"
+        cmd_caddy "$@"
         ;;
     backup)
         # shellcheck source=lib/backup.sh
