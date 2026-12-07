@@ -8,6 +8,17 @@ pass() { printf 'PASS  %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*" >&2; exit 1; }
 as_op() { su - "${OP}" -c "$*"; }
 
+# Stop the nested Docker daemon cleanly, so the container does not exit with
+# live mounts, bridges and firewall rules (this crashed Docker Desktop's VM).
+DOCKERD_PID=""
+cleanup() {
+    if [[ -n "${DOCKERD_PID}" ]]; then
+        kill "${DOCKERD_PID}" 2>/dev/null || true
+        wait "${DOCKERD_PID}" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT
+
 snapshot() {
     id "${OP}"
     sha256sum "/home/${OP}/.ssh/authorized_keys"
@@ -33,6 +44,7 @@ echo "== first init (installs Docker; the daemon cannot auto-start without syste
 "${PLATFORM}" init --user "${OP}" --ssh-key /tmp/first.pub 2>&1 | tail -4 || true
 echo "== start dockerd by hand, as systemd would on a VM"
 dockerd >/tmp/dockerd.log 2>&1 &
+DOCKERD_PID=$!
 for _ in $(seq 1 30); do docker info >/dev/null 2>&1 && break; sleep 1; done
 docker info >/dev/null 2>&1 || { tail -20 /tmp/dockerd.log; fail "dockerd did not start"; }
 

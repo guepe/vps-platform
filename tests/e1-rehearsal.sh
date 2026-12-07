@@ -5,6 +5,6 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-docker run --rm --privileged \
+docker run --rm --privileged --cgroupns=private \
     -v "${ROOT}:/repo:ro" \
     ubuntu:24.04 bash /repo/tests/e1-inside.sh
