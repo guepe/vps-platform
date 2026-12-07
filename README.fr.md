@@ -6,10 +6,10 @@ Un socle léger pour l’auto-hébergement sur Ubuntu 24.04 avec Bash et Docker 
 
 ## État du projet
 
-Ce dépôt contient le plan du projet. Le premier lot livrera un socle utilisable avec zéro application installée.
+Le premier lot livre un socle utilisable avec zéro application installée. Suivez le [guide de l’opérateur](OPERATOR.fr.md).
 
-- `init` préparera le compte Linux d’exploitation, Docker Compose et les répertoires de la plateforme.
-- `status` indiquera à l’opérateur si le socle est prêt.
+- `init` prépare le compte Linux d’exploitation, Docker Compose et les répertoires de la plateforme.
+- `status` indique à l’opérateur si le socle est prêt.
 
 CouchDB sera le premier plugin, suivi de WordPress et d’Odoo. [Lire le plan et les critères de validation.](PLAN.fr.md)
 

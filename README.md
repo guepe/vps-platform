@@ -6,10 +6,10 @@ A small foundation for self-hosting on Ubuntu 24.04 with Bash and Docker Compose
 
 ## Project status
 
-This repository contains the project plan. The first milestone will deliver a foundation that works with zero applications installed.
+The first milestone delivers a foundation that works with zero applications installed. Follow the [operator guide](OPERATOR.md).
 
-- `init` will prepare the Linux operator account, Docker Compose, and the platform directories.
-- `status` will tell the operator whether the foundation is ready.
+- `init` prepares the Linux operator account, Docker Compose, and the platform directories.
+- `status` tells the operator whether the foundation is ready.
 
 CouchDB is the first planned plugin, followed by WordPress and Odoo. [Read the plan and acceptance criteria.](PLAN.md)
 
