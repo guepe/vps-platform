@@ -12,6 +12,7 @@ Usage: vps-platform <command>
 Commands:
   init     Prepare the VPS (run with sudo)
   status   Check that the platform is ready (run as the operator)
+  plugin   list | install NAME | status NAME (run as the operator)
 USAGE
 }
 
@@ -27,6 +28,11 @@ case "${command}" in
         # shellcheck source=lib/status.sh
         . "${ROOT}/lib/status.sh"
         cmd_status "$@"
+        ;;
+    plugin)
+        # shellcheck source=lib/plugins.sh
+        . "${ROOT}/lib/plugins.sh"
+        cmd_plugin "$@"
         ;;
     -h | --help | help | "") usage ;;
     *) usage >&2; die "unknown command '${command}'." ;;
