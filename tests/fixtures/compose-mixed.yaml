@@ -1,0 +1,12 @@
+services:
+  private:
+    image: busybox
+    ports:
+      - "10.0.0.5:80:80"
+      - "[::1]:81:81"
+    expose:
+      - "9000"
+  other:
+    image: busybox
+    ports:
+      - "0.0.0.0:8443:443"

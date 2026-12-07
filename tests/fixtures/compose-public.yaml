@@ -1,0 +1,5 @@
+services:
+  db:
+    image: busybox
+    ports:
+      - "5984:5984"
