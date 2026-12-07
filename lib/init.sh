@@ -130,6 +130,7 @@ cmd_init() {
     [[ "$(id -u)" -eq 0 ]] || die "init needs administrative privileges: run it with sudo."
     [[ "${user}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "'${user}' is not a valid Linux account name."
     [[ "${user}" != "root" ]] || die "the operator account cannot be root."
+    export DEBIAN_FRONTEND=noninteractive
     command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is required (package openssh-client)."
 
     local key
