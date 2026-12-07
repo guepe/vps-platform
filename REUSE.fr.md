@@ -1,0 +1,22 @@
+# Registre de réutilisation
+
+[Accueil du projet](README.fr.md) · [English](REUSE.md)
+
+VPS Platform s’appuie sur des travaux antérieurs. Ce registre consigne, morceau par morceau, ce qui vient d’où, ce qui a été relu avant d’être repris et ce qui a changé. `odoo-vps` et ce projet sont tous deux sous licence MIT avec le même titulaire du droit d’auteur ; l’avis MIT d’origine accompagne tout code repris.
+
+## Code repris
+
+| Élément ici | Origine | Relecture | Changements |
+| --- | --- | --- | --- |
+| `init_ensure_docker` dans `lib/init.sh` (dépôt apt officiel de Docker, plugin Compose) | [`legacy/scripts/bootstrap.sh`](https://github.com/guepe/odoo-vps/blob/8ac72c08e6e5593063961c5829ae81de69556595/legacy/scripts/bootstrap.sh) au commit `8ac72c0` | 2026-12-07. Conservé : la mise en place du dépôt apt et le groupe `docker`. Défauts relevés : il copie `/root/.ssh/authorized_keys` par-dessus le fichier de l’opérateur, lance un `apt upgrade` complet sans demander, configure UFW et Fail2ban (hors du premier lot), et vérifie seulement que `docker` existe, pas Compose. | Ajoute une clé explicite seulement si elle manque et n’écrase jamais ; pas de mise à jour ; pas de pare-feu (prévu dans l’épique optionnelle d’accès) ; installe quand Compose manque ; apt tourne sans interaction. |
+
+## Idées seulement, aucun code copié
+
+- **Tests de sauvegarde et de restauration** (`scripts/platform-backup.sh`, `scripts/platform-restore-test.sh` dans `odoo-vps`) : les leçons consignées dans [HANDOFF.fr.md](HANDOFF.fr.md) ont été retenues — un test de restauration doit récupérer depuis le dépôt distant, et chaque composant attendu est vérifié indépendamment du manifeste de l’archive. `lib/backup.sh` les met en œuvre à neuf : le dépôt est directement dans S3, les restaurations utilisent `--no-cache`, et les chemins attendus viennent de la plateforme.
+- **Réglages et durcissement de l’accès** (un script de post-installation du projet MiniSh, même titulaire) : lecture d’un fichier de réglages ligne à ligne sans `source`, validateurs de saisie et garde-fous contre le verrouillage. `lib/settings.sh` réimplémente le premier. Deux défauts ont été notés pour l’épique d’accès : le durcissement SSH cherche une clé de n’importe quel utilisateur plutôt que celle de l’opérateur, et son fichier de configuration est lu après celui de cloud-init.
+
+## Pas encore relus
+
+Relire chacun séparément avant de le reprendre : `platform/couchdb/compose.yaml` (plugin CouchDB), `scripts/check-platform.sh`, `platform/caddy/Caddyfile.example` (la configuration Caddy est ici générée à la demande), et `platform/REPRISE.md` (la reprise d’une installation existante reste dans `odoo-vps`).
+
+Quand un nouvel élément est réutilisé, ajoutez une ligne au premier tableau dans le même commit.

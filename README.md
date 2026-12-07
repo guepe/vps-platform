@@ -17,4 +17,4 @@ CouchDB is the first planned plugin, followed by WordPress and Odoo. [Read the p
 
 ## Origins
 
-VPS Platform is an independent project that draws on the experience of [odoo-vps](https://github.com/guepe/odoo-vps). The earlier repository remains the reference for existing installations and recovery procedures.
+VPS Platform is an independent project that draws on the experience of [odoo-vps](https://github.com/guepe/odoo-vps). The earlier repository remains the reference for existing installations and recovery procedures. See the [reuse register](REUSE.md) for what was brought over.
