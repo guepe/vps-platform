@@ -90,6 +90,7 @@ export RESTORED_APP_DIR="${WORK}/snapshot${APP_DIR}"
 out="$("${PLUGIN}" verify-restore)"
 has "restored alpha has its tables and address" "${out}" "alpha:"
 has "restored alpha reads its siteurl" "${out}" "siteurl http://127.0.0.1"
+lacks "the address is printed once" "${out}" "127.0.0.1http"
 has "restored beta is an empty, valid site" "${out}" "beta: 0 table(s) imported, setup not completed yet"
 
 rm "${RESTORED_APP_DIR}/dumps/beta/db.sql"

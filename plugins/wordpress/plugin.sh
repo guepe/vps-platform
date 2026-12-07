@@ -131,7 +131,9 @@ case "${1:-}" in
             health="stopped"
             [[ -z "${scid}" ]] || health="$(docker inspect --format '{{.State.Health.Status}}' "${scid}")"
             [[ "${health}" == healthy ]] || die "site ${site} is ${health}."
-            log "  site ${site}: ready · database $(db_name "${site}") · ${WP_HOST:+https://${WP_HOST}}${WP_HOST:-no public route}"
+            where="no public route"
+            [[ -z "${WP_HOST}" ]] || where="https://${WP_HOST}"
+            log "  site ${site}: ready · database $(db_name "${site}") · ${where}"
             n=$((n + 1))
         done < <(list_sites)
         log "  ${n} site(s)"
@@ -204,7 +206,9 @@ case "${1:-}" in
             docker exec -i "${name}" mariadb -uroot "${db}" <"${dump}"
             tables="$(docker exec -i "${name}" mariadb -uroot -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='${db}'")"
             url="$(docker exec -i "${name}" mariadb -uroot -N -e "SELECT option_value FROM \`${db}\`.wp_options WHERE option_name='siteurl'" 2>/dev/null || true)"
-            log "       wordpress: ${site}: ${tables} table(s) imported${url:+, siteurl ${url}}${url:-, setup not completed yet}."
+            detail="setup not completed yet"
+            [[ -z "${url}" ]] || detail="siteurl ${url}"
+            log "       wordpress: ${site}: ${tables} table(s) imported, ${detail}."
             count=$((count + 1))
         done
         [[ "${count}" -gt 0 ]] || die "wordpress: the backup holds no site."

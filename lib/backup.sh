@@ -101,11 +101,13 @@ backup_app_paths() {
 # Exit 64 = nothing to prepare. Any other failure stops this application's
 # backup, so an old export is never saved as if it were current.
 backup_prepare_app() {
-    local name="$1" known=0 p rc=0
+    local name="$1" known=0 p rc=0 out
     for p in "${BUILTIN_PLUGINS[@]}"; do [[ "${p}" == "${name}" ]] && known=1; done
     [[ "${known}" -eq 1 ]] || return 0
-    (plugin_run "${name}" prepare-backup) || rc=$?
-    [[ "${rc}" -eq 0 || "${rc}" -eq 64 ]]
+    out="$(plugin_run "${name}" prepare-backup 2>&1)" || rc=$?
+    [[ "${rc}" -eq 64 ]] && return 0   # nothing to prepare: stay quiet
+    [[ -z "${out}" ]] || printf '%s\n' "${out}" >&2
+    [[ "${rc}" -eq 0 ]]
 }
 
 # backup_inventory NAME: print the inventory file of the latest snapshot of NAME,
