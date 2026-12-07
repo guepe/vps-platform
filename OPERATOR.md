@@ -56,6 +56,27 @@ sudo bin/vps-platform backup schedule --user ops     # daily at 03:00 (--time HH
 
 Delete the import file afterwards. `setup` stores the settings and a generated repository password in `/opt/vps-platform/backup/backup.env` (0600). **Keep a copy of `RESTIC_PASSWORD` outside the server: without it no backup can be restored.** A run holds a lock, so two runs never overlap, and it checks the repository afterwards. A failed run is recorded and never erases the date of the last success. Run `schedule` from a copy of the repository that the operator can read, not from `/root`.
 
+### Test a restore
+
+```bash
+bin/vps-platform backup restore-test              # every application
+bin/vps-platform backup restore-test --app NAME   # one application (add --snapshot ID for a given snapshot)
+```
+
+The test fetches the latest snapshot of each application **from the repository** (never from a local cache), restores it into an isolated directory under `/opt/vps-platform/backup/` with Restic's content verification, then asks the plugin to verify its own data. An application with no snapshot fails, so none can be skipped silently. The report names the snapshot and the repository it came from, and the directory is removed afterwards (`--keep` leaves it). `backup status` shows the last successful off-server copy and the last successful restore test as two separate results.
+
+## 4. Publish an application
+
+Caddy is the public entry point and runs only while a route exists. With no route there is no Caddy and ports 80 and 443 stay closed. Plugins publish their own route; to do it by hand:
+
+```bash
+bin/vps-platform caddy publish NAME app.example.org container-name:8080
+bin/vps-platform caddy status
+bin/vps-platform caddy unpublish NAME
+```
+
+The upstream is a container name and port on the `vps-platform-proxy` network. The first route starts Caddy, further routes reload it, and removing the last one stops it. Optional settings go in `/opt/vps-platform/caddy/settings.env` (mode 0600): `CADDY_EMAIL` for the certificate contact, and `CADDY_TLS_INTERNAL=yes` to use Caddy's own certificate authority on a test or private network. The host name must already point to the server.
+
 ## Settings
 
 | Variable | Default | Purpose |

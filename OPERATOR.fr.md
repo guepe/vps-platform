@@ -56,6 +56,27 @@ sudo bin/vps-platform backup schedule --user ops     # tous les jours à 03:00 (
 
 Supprimez ensuite le fichier d’import. `setup` enregistre les réglages et un mot de passe de dépôt généré dans `/opt/vps-platform/backup/backup.env` (0600). **Gardez une copie de `RESTIC_PASSWORD` hors du serveur : sans lui, aucune sauvegarde ne peut être restaurée.** Une exécution prend un verrou, donc deux exécutions ne se chevauchent jamais, et elle vérifie le dépôt ensuite. Un échec est consigné et n’efface jamais la date du dernier succès. Lancez `schedule` depuis une copie du dépôt que l’opérateur peut lire, pas depuis `/root`.
 
+### Tester une restauration
+
+```bash
+bin/vps-platform backup restore-test              # toutes les applications
+bin/vps-platform backup restore-test --app NOM    # une application (ajoutez --snapshot ID pour un instantané précis)
+```
+
+Le test récupère le dernier instantané de chaque application **depuis le dépôt** (jamais depuis un cache local), le restaure dans un répertoire isolé sous `/opt/vps-platform/backup/` avec la vérification de contenu de Restic, puis demande au plugin de vérifier ses propres données. Une application sans instantané échoue : aucune ne peut être ignorée en silence. Le rapport nomme l’instantané et le dépôt d’où il vient, et le répertoire est supprimé ensuite (`--keep` le conserve). `backup status` montre la dernière copie hors serveur réussie et le dernier test de restauration réussi comme deux résultats séparés.
+
+## 4. Publier une application
+
+Caddy est le point d’entrée public et ne tourne que tant qu’une route existe. Sans route, il n’y a pas de Caddy et les ports 80 et 443 restent fermés. Les plugins publient leur propre route ; à la main :
+
+```bash
+bin/vps-platform caddy publish NOM app.example.org nom-du-conteneur:8080
+bin/vps-platform caddy status
+bin/vps-platform caddy unpublish NOM
+```
+
+La cible est un nom de conteneur et un port sur le réseau `vps-platform-proxy`. La première route démarre Caddy, les suivantes le rechargent, et retirer la dernière l’arrête. Des réglages facultatifs se placent dans `/opt/vps-platform/caddy/settings.env` (mode 0600) : `CADDY_EMAIL` pour le contact des certificats, et `CADDY_TLS_INTERNAL=yes` pour utiliser l’autorité de certification propre à Caddy sur un réseau de test ou privé. Le nom d’hôte doit déjà pointer vers le serveur.
+
 ## Paramètres
 
 | Variable | Valeur par défaut | Rôle |

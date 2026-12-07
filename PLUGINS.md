@@ -34,6 +34,8 @@ Plugins run as the operator, not as root.
 
 `install` must be safe to run again and must keep existing credentials.
 
+`plugin.sh verify-restore` checks the restored data in `RESTORED_APP_DIR` (the platform exports `RESTORE_DIR`, `RESTORED_APP_DIR` and `RESTORE_PROJECT`, a unique name to use for any isolated container); it exits 0 when the data is usable, or 64 when the plugin has no check, in which case the platform only verifies that files came back. An unknown command must exit 64.
+
 `plugin.sh backup-paths` prints the absolute paths to back up, one per line (for example `APP_DIR` and a data directory). A plugin that does not answer is backed up as its whole `APP_DIR`, with a warning, so no data is silently skipped.
 
 ## Secrets
@@ -42,7 +44,7 @@ Keep a plugin's secrets in `APP_DIR/settings.env`: `KEY=value` lines, mode 0600,
 
 ## Published ports
 
-Docker publishes ports around the host firewall. A plugin may publish a port only on a loopback or private address (for example `127.0.0.1:5984:5984`), and uses Caddy for a public route. Call `compose_check_ports compose.yaml` from `lib/compose-check.sh` during `install`: it fails and names any service whose port is open to every interface.
+To publish a route, call `caddy_publish NAME HOST UPSTREAM` from `lib/caddy.sh` (and `caddy_unpublish NAME` on removal): the first route starts Caddy and the last removal stops it. Docker publishes ports around the host firewall. A plugin may publish a port only on a loopback or private address (for example `127.0.0.1:5984:5984`), and uses Caddy for a public route. Call `compose_check_ports compose.yaml` from `lib/compose-check.sh` during `install`: it fails and names any service whose port is open to every interface.
 
 ## Tests
 
