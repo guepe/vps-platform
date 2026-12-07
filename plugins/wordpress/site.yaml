@@ -1,0 +1,56 @@
+# One WordPress site: its own Compose project, files and database password.
+# The whole site (core, plugins, themes, uploads) is persistent in
+# sites/NAME/html. No published port: a route goes through Caddy under the
+# alias wp-NAME on the proxy network.
+name: vps-platform-wp-${WP_SITE:?}
+
+services:
+  wordpress:
+    image: ${WORDPRESS_IMAGE:?}
+    restart: unless-stopped
+    user: "${WP_UID:?}:${WP_GID:?}"
+    environment:
+      WORDPRESS_DB_HOST: wordpress-db
+      WORDPRESS_DB_NAME: ${WP_DB_NAME:?}
+      WORDPRESS_DB_USER: ${WP_DB_NAME}
+      WORDPRESS_DB_PASSWORD_FILE: /run/secrets/db_password
+      WORDPRESS_CONFIG_EXTRA: |
+        define('DISALLOW_FILE_EDIT', true);
+    secrets:
+      - db_password
+    volumes:
+      - type: bind
+        source: ${WP_SITE_DIR:?}/html
+        target: /var/www/html
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${WP_PLUGIN_DIR:?}/php.ini
+        target: /usr/local/etc/php/conf.d/zz-platform.ini
+        read_only: true
+        bind:
+          create_host_path: false
+    # Ready = files copied, wp-config.php written and Apache serving a static file.
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /var/www/html/wp-config.php && curl -fsS -o /dev/null http://127.0.0.1/wp-includes/images/blank.gif"]
+      start_period: 60s
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks:
+      proxy:
+        aliases:
+          - wp-${WP_SITE}
+      database: {}
+
+secrets:
+  db_password:
+    file: ${WP_SITE_DIR}/db_password
+
+networks:
+  proxy:
+    external: true
+    name: ${WP_PROXY_NETWORK:?}
+  database:
+    external: true
+    name: ${WP_DB_NETWORK:?}

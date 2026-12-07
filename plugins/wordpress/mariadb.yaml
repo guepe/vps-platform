@@ -1,0 +1,40 @@
+# The one MariaDB shared by every WordPress site. No published port: only the
+# sites reach it, through the private network "wordpress-db". It runs as the
+# operator, like the other plugins. Its data directory is NOT backed up (a live
+# copy of InnoDB files is not consistent): the plugin writes a dump per site.
+name: vps-platform-wordpress-db
+
+services:
+  mariadb:
+    image: ${MARIADB_IMAGE:?}
+    restart: unless-stopped
+    user: "${WP_UID:?}:${WP_GID:?}"
+    environment:
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/mariadb_root_password
+    secrets:
+      - mariadb_root_password
+    volumes:
+      - type: bind
+        source: ${WP_APP_DIR:?}/mariadb/data
+        target: /var/lib/mysql
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      start_period: 30s
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      database:
+        aliases:
+          - wordpress-db
+
+secrets:
+  mariadb_root_password:
+    file: ${WP_APP_DIR}/mariadb/root_password
+
+networks:
+  database:
+    external: true
+    name: ${WP_DB_NETWORK:?}
