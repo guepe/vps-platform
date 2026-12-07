@@ -9,7 +9,7 @@
 
 # The explicit list of built-in plugins. Each name must exist under plugins/.
 # shellcheck disable=SC2206
-BUILTIN_PLUGINS=(${VPS_PLATFORM_PLUGINS-couchdb})
+BUILTIN_PLUGINS=(${VPS_PLATFORM_PLUGINS-couchdb wordpress})
 PLUGINS_DIR="${VPS_PLATFORM_PLUGINS_DIR:-${ROOT}/plugins}"
 
 plugin_list() {
@@ -22,6 +22,7 @@ plugin_list() {
 
 plugin_run() {
     local name="${1:-}" cmd="${2:-}" entry known=0 p
+    shift 2 2>/dev/null || true
     [[ -n "${name}" && -n "${cmd}" ]] || die "usage: vps-platform plugin install|status NAME"
     for p in "${BUILTIN_PLUGINS[@]}"; do [[ "${p}" == "${name}" ]] && known=1; done
     [[ "${known}" -eq 1 ]] || die "'${name}' is not a built-in plugin (see: vps-platform plugin list)."
@@ -29,7 +30,7 @@ plugin_run() {
     [[ -x "${entry}" ]] || die "plugin '${name}' has no executable plugin.sh."
     env PLATFORM_DIR="${PLATFORM_DIR}" APP_DIR="${PLATFORM_DIR}/apps/${name}" \
         PROXY_NETWORK="${PROXY_NETWORK}" PLUGIN_DIR="${PLUGINS_DIR}/${name}" \
-        VPS_PLATFORM_LIB="${ROOT}/lib" "${entry}" "${cmd}"
+        VPS_PLATFORM_LIB="${ROOT}/lib" "${entry}" "${cmd}" "$@"
 }
 
 cmd_plugin() {
@@ -37,7 +38,10 @@ cmd_plugin() {
     [[ $# -eq 0 ]] || shift
     case "${sub}" in
         list) plugin_list ;;
-        install | status) plugin_run "${1:-}" "${sub}" ;;
-        *) die "usage: vps-platform plugin list | install NAME | status NAME" ;;
+        install | status)
+            [[ $# -ge 1 ]] || die "usage: vps-platform plugin ${sub} NAME [ARGS...]"
+            plugin_run "$1" "${sub}" "${@:2}"
+            ;;
+        *) die "usage: vps-platform plugin list | install NAME [ARGS...] | status NAME" ;;
     esac
 }

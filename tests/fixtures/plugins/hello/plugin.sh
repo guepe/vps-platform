@@ -28,6 +28,11 @@ case "${1:-}" in
     backup-paths)
         printf '%s\n' "${APP_DIR}"
         ;;
+    prepare-backup)
+        # An export written just before the backup; the flag file makes it fail.
+        [[ ! -f "${APP_DIR}/fail-prepare" ]] || die "hello: cannot prepare."
+        date +%s%N >"${APP_DIR}/export.txt"
+        ;;
     verify-restore)
         # The platform restored a snapshot into RESTORED_APP_DIR: check the data is usable.
         HELLO_PASSWORD=""

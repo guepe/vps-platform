@@ -24,6 +24,7 @@ Usage: vps-platform backup <command>
   restore-test [--app NAME] [--snapshot ID] [--keep]
                            Fetch the latest snapshot of each application from the repository, restore it
                            in an isolated directory and verify it (run as the operator)
+  inventory NAME           Show what the latest snapshot of an application holds (read from the repository)
   status                   Show the last backup, the last restore test and the latest snapshots
   schedule --user NAME [--time HH:MM]
                            Install a daily systemd timer (run with sudo; default 03:00)
@@ -95,6 +96,31 @@ backup_app_paths() {
     printf '%s\n' "${out}"
 }
 
+# backup_prepare_app NAME: a plugin may write consistent exports (for example a
+# database dump) before its files are saved: `plugin.sh prepare-backup`.
+# Exit 64 = nothing to prepare. Any other failure stops this application's
+# backup, so an old export is never saved as if it were current.
+backup_prepare_app() {
+    local name="$1" known=0 p rc=0
+    for p in "${BUILTIN_PLUGINS[@]}"; do [[ "${p}" == "${name}" ]] && known=1; done
+    [[ "${known}" -eq 1 ]] || return 0
+    (plugin_run "${name}" prepare-backup) || rc=$?
+    [[ "${rc}" -eq 0 || "${rc}" -eq 64 ]]
+}
+
+# backup_inventory NAME: print the inventory file of the latest snapshot of NAME,
+# read from the repository (the sites, hosts and databases it holds).
+backup_inventory() {
+    local name="${1:-}" snap
+    [[ -n "${name}" ]] || die "usage: vps-platform backup inventory NAME"
+    backup_prepare
+    snap="$(backup_latest_snapshot "${name}")"
+    [[ -n "${snap}" ]] || die "no snapshot of '${name}' in the repository."
+    log "Inventory of ${name} from snapshot ${snap} in $(backup_repo_label):"
+    restic --no-cache --no-lock dump "${snap}" "${PLATFORM_DIR}/apps/${name}/inventory.txt" \
+        || die "snapshot ${snap} has no inventory for '${name}'."
+}
+
 backup_save_state() {
     # shellcheck disable=SC2086
     settings_save "${BACKUP_DIR}/state.env" ${BACKUP_STATE_KEYS}
@@ -114,6 +140,11 @@ backup_run() {
         [[ -d "${dir}" ]] || continue
         name="$(basename "${dir}")"
         apps=$((apps + 1))
+        if ! backup_prepare_app "${name}"; then
+            log "[FAIL] ${name}: its plugin could not prepare the backup (nothing was saved for it)."
+            failed=$((failed + 1))
+            continue
+        fi
         mapfile -t paths < <(backup_app_paths "${name}")
         if restic backup --quiet --tag "app:${name}" --host "${BACKUP_HOST}" "${paths[@]}"; then
             log "[ok]   ${name}"
@@ -330,6 +361,7 @@ cmd_backup() {
         run) backup_run ;;
         restore-test) backup_restore_test "$@" ;;
         status) backup_status ;;
+        inventory) backup_inventory "$@" ;;
         schedule) backup_schedule "$@" ;;
         -h | --help | help | "") backup_usage ;;
         *) backup_usage >&2; die "unknown backup command '${sub}'." ;;

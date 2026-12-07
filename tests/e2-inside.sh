@@ -57,7 +57,7 @@ echo "== plugin contract"
 PLATFORM="${ROOT}/bin/vps-platform"
 export VPS_PLATFORM_DIR="${WORK}/platform"
 out="$("${PLATFORM}" plugin list)"
-if [[ "${out}" == "couchdb" ]]; then pass "couchdb is the only built-in plugin"; else fail "unexpected plugin list: ${out}"; fi
+if [[ "${out}" == $'couchdb\nwordpress' ]]; then pass "couchdb and wordpress are the built-in plugins"; else fail "unexpected plugin list: ${out}"; fi
 out="$("${PLATFORM}" plugin install hello 2>&1 || true)"
 if [[ "${out}" == *"not a built-in plugin"* ]]; then pass "a plugin outside the explicit list is refused"; else fail "unknown plugin accepted"; fi
 export VPS_PLATFORM_PLUGINS=hello VPS_PLATFORM_PLUGINS_DIR="${FIX}/plugins"

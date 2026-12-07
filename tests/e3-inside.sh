@@ -55,6 +55,19 @@ dumped="$(restic dump latest "${VPS_PLATFORM_DIR}/apps/orphan/db.sql" --tag app:
 if [[ "${dumped}" == *"orphan data"* ]]; then pass "orphan data is in the repository"; else fail "orphan data missing"; fi
 unset RESTIC_REPOSITORY RESTIC_PASSWORD
 
+echo "== a plugin prepares its export before the backup"
+if [[ -s "${VPS_PLATFORM_DIR}/apps/hello/export.txt" ]]; then pass "prepare-backup ran before the snapshot"; else fail "no export written"; fi
+export RESTIC_REPOSITORY="${REPO}" RESTIC_PASSWORD="${pw}"
+if [[ "$(restic dump latest "${VPS_PLATFORM_DIR}/apps/hello/export.txt" --tag app:hello)" == "$(cat "${VPS_PLATFORM_DIR}/apps/hello/export.txt")" ]]; then pass "the snapshot holds the fresh export"; else fail "snapshot export differs"; fi
+touch "${VPS_PLATFORM_DIR}/apps/hello/fail-prepare"
+before="$(restic snapshots --tag app:hello --json | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))')"
+out="$("${P}" backup run 2>&1 || true)"
+after="$(restic snapshots --tag app:hello --json | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))')"
+if [[ "${out}" == *"[FAIL] hello: its plugin could not prepare"* && "${before}" == "${after}" ]]; then pass "a failed export stops that application's backup, no stale snapshot"; else fail "prepare failure: ${out}"; fi
+if [[ "${out}" == *"[ok]   orphan"* ]]; then pass "the other applications are still backed up"; else fail "orphan skipped: ${out}"; fi
+rm "${VPS_PLATFORM_DIR}/apps/hello/fail-prepare"
+unset RESTIC_REPOSITORY RESTIC_PASSWORD
+
 echo "== status, state and lock"
 out="$("${P}" backup status 2>&1)"
 if [[ "${out}" == *"last successful off-server copy 20"* && "${out}" == *"Restore test:  none yet."* && "${out}" == *"app:hello"* ]]; then pass "status shows the last success and snapshots"; else fail "status: ${out}"; fi
