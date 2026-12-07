@@ -8,7 +8,7 @@ Un plugin ajoute une application à la plateforme. Le socle possède Docker, le 
 
 ```text
 plugins/NOM/
-  plugin.sh      point d’entrée, lancé par `plugin.sh install` ou `plugin.sh status`
+  plugin.sh      point d’entrée : `install`, `status`, `backup-paths`
   compose.yaml   configuration Docker Compose explicite
 ```
 
@@ -33,6 +33,8 @@ Les plugins s’exécutent avec le compte opérateur, pas en root.
 | `VPS_PLATFORM_LIB` | Le répertoire `lib/`, pour charger `settings.sh` et `compose-check.sh` |
 
 `install` doit pouvoir être relancé sans risque et conserver les identifiants existants.
+
+`plugin.sh backup-paths` affiche les chemins absolus à sauvegarder, un par ligne (par exemple `APP_DIR` et un répertoire de données). Un plugin qui ne répond pas est sauvegardé en entier via son `APP_DIR`, avec un avertissement : aucune donnée n’est ignorée en silence.
 
 ## Secrets
 

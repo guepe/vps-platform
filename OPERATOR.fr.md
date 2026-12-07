@@ -32,6 +32,30 @@ bin/vps-platform status
 
 Quand tous les contrôles réussissent, la commande affiche `Platform ready · no applications installed`. Si un contrôle échoue, la ligne qui commence par `[FAIL]` le nomme et indique quoi faire.
 
+## 3. Sauvegarder
+
+Les sauvegardes utilisent [Restic](https://restic.net). Le dépôt est hors du serveur, dans S3, et rien n’est conservé en local. Chaque application a son instantané, étiqueté `app:NOM`. Une application arrêtée dont le répertoire existe encore sous `apps/` est sauvegardée aussi. Sans application, l’exécution ne fait rien et réussit.
+
+Placez les réglages du dépôt dans un fichier lisible par vous seul (mode 0600), hors de Git :
+
+```text
+S3_ENDPOINT=https://s3.eu-west-1.amazonaws.com
+S3_BUCKET=mon-bucket-de-sauvegarde
+S3_ACCESS_KEY_ID=...
+S3_SECRET_ACCESS_KEY=...
+```
+
+`S3_REGION` (par défaut `eu-west-1`) et `S3_PREFIX` (par défaut `restic`) sont facultatifs. Puis, avec le compte opérateur :
+
+```bash
+bin/vps-platform backup setup --from-file ~/s3.env   # crée le mot de passe et le dépôt
+bin/vps-platform backup run                          # sauvegarde toutes les applications maintenant
+bin/vps-platform backup status                       # dernière exécution, dernier succès, derniers instantanés
+sudo bin/vps-platform backup schedule --user ops     # tous les jours à 03:00 (--time HH:MM pour changer)
+```
+
+Supprimez ensuite le fichier d’import. `setup` enregistre les réglages et un mot de passe de dépôt généré dans `/opt/vps-platform/backup/backup.env` (0600). **Gardez une copie de `RESTIC_PASSWORD` hors du serveur : sans lui, aucune sauvegarde ne peut être restaurée.** Une exécution prend un verrou, donc deux exécutions ne se chevauchent jamais, et elle vérifie le dépôt ensuite. Un échec est consigné et n’efface jamais la date du dernier succès. Lancez `schedule` depuis une copie du dépôt que l’opérateur peut lire, pas depuis `/root`.
+
 ## Paramètres
 
 | Variable | Valeur par défaut | Rôle |

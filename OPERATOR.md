@@ -32,6 +32,30 @@ bin/vps-platform status
 
 When every check passes, it prints `Platform ready · no applications installed`. If a check fails, the line starting with `[FAIL]` names it and says what to do.
 
+## 3. Back up
+
+Backups use [Restic](https://restic.net). The repository lives off the server, in S3, and nothing is kept locally. One snapshot is made per application, tagged `app:NAME`. An application that is stopped but still has its directory under `apps/` is backed up too. With no application, a run does nothing and succeeds.
+
+Put the repository settings in a file readable only by you (mode 0600), outside Git:
+
+```text
+S3_ENDPOINT=https://s3.eu-west-1.amazonaws.com
+S3_BUCKET=my-backup-bucket
+S3_ACCESS_KEY_ID=...
+S3_SECRET_ACCESS_KEY=...
+```
+
+`S3_REGION` (default `eu-west-1`) and `S3_PREFIX` (default `restic`) are optional. Then, as the operator:
+
+```bash
+bin/vps-platform backup setup --from-file ~/s3.env   # creates the password and the repository
+bin/vps-platform backup run                          # back up every application now
+bin/vps-platform backup status                       # last run, last success, latest snapshots
+sudo bin/vps-platform backup schedule --user ops     # daily at 03:00 (--time HH:MM to change)
+```
+
+Delete the import file afterwards. `setup` stores the settings and a generated repository password in `/opt/vps-platform/backup/backup.env` (0600). **Keep a copy of `RESTIC_PASSWORD` outside the server: without it no backup can be restored.** A run holds a lock, so two runs never overlap, and it checks the repository afterwards. A failed run is recorded and never erases the date of the last success. Run `schedule` from a copy of the repository that the operator can read, not from `/root`.
+
 ## Settings
 
 | Variable | Default | Purpose |

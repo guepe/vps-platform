@@ -8,7 +8,7 @@ A plugin adds one application to the platform. The foundation owns Docker, the p
 
 ```text
 plugins/NAME/
-  plugin.sh      entry point, run as `plugin.sh install` or `plugin.sh status`
+  plugin.sh      entry point: `install`, `status`, `backup-paths`
   compose.yaml   explicit Docker Compose configuration
 ```
 
@@ -33,6 +33,8 @@ Plugins run as the operator, not as root.
 | `VPS_PLATFORM_LIB` | The `lib/` directory, to source `settings.sh` and `compose-check.sh` |
 
 `install` must be safe to run again and must keep existing credentials.
+
+`plugin.sh backup-paths` prints the absolute paths to back up, one per line (for example `APP_DIR` and a data directory). A plugin that does not answer is backed up as its whole `APP_DIR`, with a warning, so no data is silently skipped.
 
 ## Secrets
 
