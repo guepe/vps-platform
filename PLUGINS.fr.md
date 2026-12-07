@@ -1,0 +1,47 @@
+# Guide des plugins
+
+[Accueil du projet](README.fr.md) · [English](PLUGINS.md)
+
+Un plugin ajoute une application à la plateforme. Le socle possède Docker, le répertoire de la plateforme et le réseau proxy ; un plugin possède ses propres secrets, ses réseaux de base de données et son initialisation.
+
+## Organisation
+
+```text
+plugins/NOM/
+  plugin.sh      point d’entrée, lancé par `plugin.sh install` ou `plugin.sh status`
+  compose.yaml   configuration Docker Compose explicite
+```
+
+Les plugins intégrés forment une liste explicite dans `lib/plugins.sh` ; un répertoire absent de la liste n’est jamais exécuté. L’opérateur utilise :
+
+```bash
+bin/vps-platform plugin list
+bin/vps-platform plugin install NOM
+bin/vps-platform plugin status NOM
+```
+
+Les plugins s’exécutent avec le compte opérateur, pas en root.
+
+## Ce que la plateforme fournit
+
+| Variable | Signification |
+| --- | --- |
+| `APP_DIR` | Le répertoire du plugin, `apps/NOM` dans le répertoire de la plateforme |
+| `PLUGIN_DIR` | Le répertoire source du plugin |
+| `PROXY_NETWORK` | Le réseau proxy partagé |
+| `PLATFORM_DIR` | Le répertoire de la plateforme |
+| `VPS_PLATFORM_LIB` | Le répertoire `lib/`, pour charger `settings.sh` et `compose-check.sh` |
+
+`install` doit pouvoir être relancé sans risque et conserver les identifiants existants.
+
+## Secrets
+
+Gardez les secrets d’un plugin dans `APP_DIR/settings.env` : lignes `CLE=valeur`, mode 0600, hors de Git. Utilisez `settings_load FICHIER "CLE1 CLE2"` et `settings_save FICHIER CLE...` de `lib/settings.sh`. Le fichier n’est jamais chargé avec `source` : une valeur ne peut donc pas s’exécuter. Les clés non autorisées sont signalées par leur nom seulement, un fichier lisible par d’autres utilisateurs est refusé, et l’écriture est atomique. N’affichez jamais un secret.
+
+## Ports publiés
+
+Docker publie les ports en contournant le pare-feu de l’hôte. Un plugin ne peut publier un port que sur une adresse de bouclage ou privée (par exemple `127.0.0.1:5984:5984`), et passe par Caddy pour une route publique. Appelez `compose_check_ports compose.yaml`, de `lib/compose-check.sh`, pendant `install` : il échoue et nomme tout service dont un port est ouvert sur toutes les interfaces.
+
+## Tests
+
+`tests/e2-rehearsal.sh` vérifie les fichiers de réglages, la règle des ports et le contrat dans un conteneur jetable, avec le plugin d’essai de `tests/fixtures/plugins/hello`.

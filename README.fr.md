@@ -13,7 +13,7 @@ Le premier lot livre un socle utilisable avec zéro application installée. Suiv
 
 CouchDB sera le premier plugin, suivi de WordPress et d’Odoo. [Lire le plan et les critères de validation.](PLAN.fr.md)
 
-[Décisions et reprise du projet](HANDOFF.fr.md)
+[Guide des plugins](PLUGINS.fr.md) · [Décisions et reprise du projet](HANDOFF.fr.md)
 
 ## Origine
 

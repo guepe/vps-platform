@@ -13,7 +13,7 @@ The first milestone delivers a foundation that works with zero applications inst
 
 CouchDB is the first planned plugin, followed by WordPress and Odoo. [Read the plan and acceptance criteria.](PLAN.md)
 
-[Project decisions and handoff](HANDOFF.md)
+[Plugin guide](PLUGINS.md) · [Project decisions and handoff](HANDOFF.md)
 
 ## Origins
 
