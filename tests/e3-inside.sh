@@ -57,15 +57,41 @@ unset RESTIC_REPOSITORY RESTIC_PASSWORD
 
 echo "== status, state and lock"
 out="$("${P}" backup status 2>&1)"
-if [[ "${out}" == *"Last successful run:  20"* && "${out}" == *"app:hello"* ]]; then pass "status shows the last success and snapshots"; else fail "status: ${out}"; fi
-ok_before="$(sed -n 's/^BACKUP_LAST_OK=//p' "${VPS_PLATFORM_DIR}/backup/state.env")"
+if [[ "${out}" == *"last successful off-server copy 20"* && "${out}" == *"Restore test:  none yet."* && "${out}" == *"app:hello"* ]]; then pass "status shows the last success and snapshots"; else fail "status: ${out}"; fi
 (flock -x 9; sleep 5) 9>"${VPS_PLATFORM_DIR}/backup/lock" &
 sleep 1
 out="$("${P}" backup run 2>&1 || true)"
 if [[ "${out}" == *"another backup is already running"* ]]; then pass "a second run is refused while one holds the lock"; else fail "lock: ${out}"; fi
 wait
 
+echo "== restore test (US 3.3)"
+out="$("${P}" backup restore-test 2>&1)"
+if [[ "${out}" == *"[ok]   hello: snapshot "* && "${out}" == *"[ok]   orphan: snapshot "* ]]; then pass "every application restored and verified"; else fail "restore-test: ${out}"; fi
+if [[ "${out}" == *"restored credentials are readable"* ]]; then pass "the plugin verified its own restored data"; else fail "plugin verification missing"; fi
+if [[ "${out}" == *"orphan: no plugin verification"* ]]; then pass "no plugin: generic file check, and it says so"; else fail "no generic check notice"; fi
+if [[ "${out}" == *"from ${REPO}"* && "${out}" != *"${pw}"* ]]; then pass "source reported, password never printed"; else fail "source or secret: ${out}"; fi
+if [[ -z "$(find "${VPS_PLATFORM_DIR}/backup" -maxdepth 1 -name 'restore-*')" ]]; then pass "isolated restore directory removed"; else fail "restore directory left behind"; fi
+if [[ "$(cat "${VPS_PLATFORM_DIR}/apps/orphan/db.sql")" == "orphan data" ]]; then pass "live data untouched"; else fail "live data changed"; fi
+out="$("${P}" backup status 2>&1)"
+if [[ "${out}" == *"last successful off-server copy 20"* && "${out}" == *"last successful restore from the repository 20"* ]]; then pass "status shows backup and restore as separate results"; else fail "status: ${out}"; fi
+restore_ok="$(sed -n 's/^RESTORE_LAST_OK=//p' "${VPS_PLATFORM_DIR}/backup/state.env")"
+
+echo "== an application with no snapshot cannot pass silently"
+mkdir -p "${VPS_PLATFORM_DIR}/apps/forgotten" && echo x >"${VPS_PLATFORM_DIR}/apps/forgotten/f"
+out="$("${P}" backup restore-test 2>&1 || true)"
+if [[ "${out}" == *"[FAIL] forgotten: no snapshot in the repository."* ]]; then pass "missing snapshot named and failed"; else fail "forgotten app: ${out}"; fi
+rm -rf "${VPS_PLATFORM_DIR}/apps/forgotten"
+
+echo "== a snapshot that does not verify fails, and keeps the last success"
+: >"${VPS_PLATFORM_DIR}/apps/hello/settings.env"
+"${P}" backup run >/dev/null 2>&1
+out="$("${P}" backup restore-test --app hello 2>&1 || true)"
+if [[ "${out}" == *"[FAIL] hello"* && "${out}" == *"restored settings have no password"* ]]; then pass "unusable restored data is detected"; else fail "bad data accepted: ${out}"; fi
+if [[ "$(sed -n 's/^RESTORE_LAST_RESULT=//p' "${VPS_PLATFORM_DIR}/backup/state.env")" == failed \
+    && "$(sed -n 's/^RESTORE_LAST_OK=//p' "${VPS_PLATFORM_DIR}/backup/state.env")" == "${restore_ok}" ]]; then pass "failure recorded, last restore success kept"; else fail "restore state after failure"; fi
+
 echo "== a failure does not erase the last success"
+ok_before="$(sed -n 's/^BACKUP_LAST_OK=//p' "${VPS_PLATFORM_DIR}/backup/state.env")"
 sed -i "s|^BACKUP_REPOSITORY=.*|BACKUP_REPOSITORY=/nonexistent/repo|" "${SET}"
 if "${P}" backup run >/dev/null 2>&1; then fail "run succeeded without a repository"; else pass "run fails when the repository is unreachable"; fi
 if [[ "$(sed -n 's/^BACKUP_LAST_RESULT=//p' "${VPS_PLATFORM_DIR}/backup/state.env")" == failed \
