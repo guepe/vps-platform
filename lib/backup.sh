@@ -12,7 +12,7 @@
 BACKUP_DIR="${PLATFORM_DIR}/backup"
 BACKUP_HOST="vps-platform"   # fixed, so snapshots keep one identity after a VPS replacement
 BACKUP_KEYS="RESTIC_PASSWORD S3_ENDPOINT S3_BUCKET S3_REGION S3_PREFIX S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY BACKUP_REPOSITORY"
-BACKUP_STATE_KEYS="BACKUP_LAST_RUN BACKUP_LAST_RESULT BACKUP_LAST_OK"
+BACKUP_STATE_KEYS="BACKUP_LAST_RUN BACKUP_LAST_RESULT BACKUP_LAST_OK RESTORE_LAST_RUN RESTORE_LAST_RESULT RESTORE_LAST_OK RESTORE_LAST_SNAPSHOTS"
 
 backup_usage() {
     cat <<USAGE
@@ -21,7 +21,10 @@ Usage: vps-platform backup <command>
   setup --from-file FILE   Store the repository settings (S3 keys, 0600 file), create the
                            repository password and the repository (run as the operator)
   run                      Back up every application now (run as the operator)
-  status                   Show the last backup and the latest snapshot per application
+  restore-test [--app NAME] [--snapshot ID] [--keep]
+                           Fetch the latest snapshot of each application from the repository, restore it
+                           in an isolated directory and verify it (run as the operator)
+  status                   Show the last backup, the last restore test and the latest snapshots
   schedule --user NAME [--time HH:MM]
                            Install a daily systemd timer (run with sudo; default 03:00)
 USAGE
@@ -142,14 +145,118 @@ backup_status() {
     for key in ${BACKUP_STATE_KEYS}; do printf -v "${key}" '%s' ""; done
     settings_load "${BACKUP_DIR}/state.env" "${BACKUP_STATE_KEYS}"
     if [[ -z "${BACKUP_LAST_RUN}" ]]; then
-        log "No backup has run yet."
+        log "Backup:        no backup has run yet."
     else
-        log "Last run:             ${BACKUP_LAST_RUN} (${BACKUP_LAST_RESULT})"
-        log "Last successful run:  ${BACKUP_LAST_OK:-never}"
+        log "Backup:        last run ${BACKUP_LAST_RUN} (${BACKUP_LAST_RESULT}); last successful off-server copy ${BACKUP_LAST_OK:-never}"
+    fi
+    if [[ -z "${RESTORE_LAST_RUN}" ]]; then
+        log "Restore test:  none yet."
+    else
+        log "Restore test:  last run ${RESTORE_LAST_RUN} (${RESTORE_LAST_RESULT}); last successful restore from the repository ${RESTORE_LAST_OK:-never}${RESTORE_LAST_SNAPSHOTS:+ (${RESTORE_LAST_SNAPSHOTS})}"
     fi
     backup_prepare
     log "Latest snapshot per application:"
     restic snapshots --latest 1 --group-by tags --compact
+}
+
+# backup_repo_label: where backups live, with no secret in it.
+backup_repo_label() {
+    if [[ -n "${BACKUP_REPOSITORY}" ]]; then
+        printf '%s' "${BACKUP_REPOSITORY}"
+    else
+        printf 's3://%s/%s (%s)' "${S3_BUCKET}" "${S3_PREFIX:-restic}" "${S3_REGION:-eu-west-1}"
+    fi
+}
+
+# backup_latest_snapshot NAME: id of the newest snapshot tagged app:NAME, or nothing.
+backup_latest_snapshot() {
+    restic snapshots --host "${BACKUP_HOST}" --tag "app:$1" --latest 1 --json \
+        | python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(d[-1]["short_id"] if d else "")'
+}
+
+# backup_verify_restored NAME: the plugin checks its own restored data; with no
+# plugin (or none that supports it), at least one file must have come back.
+backup_verify_restored() {
+    local name="$1" known=0 p rc=0
+    for p in "${BUILTIN_PLUGINS[@]}"; do [[ "${p}" == "${name}" ]] && known=1; done
+    if [[ "${known}" -eq 1 ]]; then
+        (plugin_run "${name}" verify-restore) || rc=$?
+        [[ "${rc}" -ne 64 ]] && return "${rc}"
+    fi
+    log "       ${name}: no plugin verification, checking that files were restored." >&2
+    [[ -n "$(find "${RESTORED_APP_DIR}" -type f -print -quit 2>/dev/null)" ]]
+}
+
+backup_restore_test() {
+    local only="" snap_arg="" keep=0
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --app) only="${2:-}"; shift 2 ;;
+            --snapshot) snap_arg="${2:-}"; shift 2 ;;
+            --keep) keep=1; shift ;;
+            *) backup_usage >&2; die "unknown option '$1'." ;;
+        esac
+    done
+    [[ -z "${snap_arg}" || -n "${only}" ]] || die "--snapshot needs --app."
+    install -d -m 700 "${BACKUP_DIR}"
+    exec 9>"${BACKUP_DIR}/lock"
+    flock -n 9 || die "a backup or restore test is already running."
+    backup_prepare
+    local key
+    for key in ${BACKUP_STATE_KEYS}; do printf -v "${key}" '%s' ""; done
+    settings_load "${BACKUP_DIR}/state.env" "${BACKUP_STATE_KEYS}"
+
+    local rdir dir name snap failed=0 tested=0 ok_list="" label
+    label="$(backup_repo_label)"
+    rdir="$(mktemp -d "${BACKUP_DIR}/restore-XXXXXX")"
+    log "Restoring into ${rdir} (isolated: live applications are not touched)."
+    for dir in "${PLATFORM_DIR}/apps"/*/; do
+        [[ -d "${dir}" ]] || continue
+        name="$(basename "${dir}")"
+        [[ -z "${only}" || "${only}" == "${name}" ]] || continue
+        tested=$((tested + 1))
+        snap="${snap_arg:-$(backup_latest_snapshot "${name}")}"
+        if [[ -z "${snap}" ]]; then
+            log "[FAIL] ${name}: no snapshot in the repository."
+            failed=$((failed + 1))
+            continue
+        fi
+        # --no-cache: everything is fetched from the repository, never from a local copy.
+        if ! restic --no-cache restore "${snap}" --target "${rdir}/${name}" --verify --quiet; then
+            log "[FAIL] ${name}: snapshot ${snap} could not be restored."
+            failed=$((failed + 1))
+            continue
+        fi
+        if RESTORE_DIR="${rdir}/${name}" RESTORED_APP_DIR="${rdir}/${name}${PLATFORM_DIR}/apps/${name}" \
+            RESTORE_PROJECT="vps-platform-restore-${name}" backup_verify_restored "${name}"; then
+            log "[ok]   ${name}: snapshot ${snap} restored from ${label} and verified."
+            ok_list="${ok_list:+${ok_list}, }${name}@${snap}"
+        else
+            log "[FAIL] ${name}: snapshot ${snap} restored but its data did not verify."
+            failed=$((failed + 1))
+        fi
+    done
+    if [[ "${tested}" -eq 0 ]]; then
+        log "No applications to test."
+    fi
+    if [[ "${keep}" -eq 1 ]]; then
+        log "Restored data kept in ${rdir}"
+    elif [[ "${rdir}" == "${BACKUP_DIR}"/restore-* ]]; then
+        rm -rf -- "${rdir}"
+    fi
+
+    RESTORE_LAST_RUN="$(date -u +%FT%TZ)"
+    if [[ "${failed}" -eq 0 ]]; then
+        RESTORE_LAST_RESULT="ok"
+        if [[ "${tested}" -gt 0 ]]; then
+            RESTORE_LAST_OK="${RESTORE_LAST_RUN}"
+            RESTORE_LAST_SNAPSHOTS="${ok_list}"
+        fi
+    else
+        RESTORE_LAST_RESULT="failed"
+    fi
+    backup_save_state
+    [[ "${failed}" -eq 0 ]] || die "${failed} restore check(s) failed."
 }
 
 backup_schedule() {
@@ -203,6 +310,7 @@ cmd_backup() {
     case "${sub}" in
         setup) backup_setup "$@" ;;
         run) backup_run ;;
+        restore-test) backup_restore_test "$@" ;;
         status) backup_status ;;
         schedule) backup_schedule "$@" ;;
         -h | --help | help | "") backup_usage ;;

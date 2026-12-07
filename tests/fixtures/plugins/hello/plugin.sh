@@ -28,5 +28,12 @@ case "${1:-}" in
     backup-paths)
         printf '%s\n' "${APP_DIR}"
         ;;
-    *) die "usage: plugin.sh install|status|backup-paths" ;;
+    verify-restore)
+        # The platform restored a snapshot into RESTORED_APP_DIR: check the data is usable.
+        HELLO_PASSWORD=""
+        settings_load "${RESTORED_APP_DIR}/settings.env" "HELLO_PASSWORD"
+        [[ -n "${HELLO_PASSWORD}" ]] || die "hello: restored settings have no password."
+        log "       hello: restored credentials are readable."
+        ;;
+    *) printf 'unsupported command\n' >&2; exit 64 ;;
 esac
