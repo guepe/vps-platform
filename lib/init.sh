@@ -85,6 +85,16 @@ init_ensure_docker() {
     fi
 }
 
+init_ensure_restic() {
+    if command -v restic >/dev/null 2>&1; then
+        log "Restic already installed."
+    else
+        apt-get update -y
+        apt-get install -y restic
+        log "Restic installed."
+    fi
+}
+
 init_ensure_docker_group() {
     local name="$1"
     if id -nG "${name}" | tr ' ' '\n' | grep -qx docker; then
@@ -139,6 +149,7 @@ cmd_init() {
     init_ensure_user "${user}"
     init_ensure_key "${user}" "${key}"
     init_ensure_docker
+    init_ensure_restic
     init_ensure_docker_group "${user}"
     docker info >/dev/null 2>&1 || die "the Docker daemon is not running."
     init_ensure_dirs "${user}"

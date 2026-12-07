@@ -13,6 +13,7 @@ Commands:
   init     Prepare the VPS (run with sudo)
   status   Check that the platform is ready (run as the operator)
   plugin   list | install NAME | status NAME (run as the operator)
+  backup   setup | run | status | schedule (see: vps-platform backup help)
 USAGE
 }
 
@@ -33,6 +34,11 @@ case "${command}" in
         # shellcheck source=lib/plugins.sh
         . "${ROOT}/lib/plugins.sh"
         cmd_plugin "$@"
+        ;;
+    backup)
+        # shellcheck source=lib/backup.sh
+        . "${ROOT}/lib/backup.sh"
+        cmd_backup "$@"
         ;;
     -h | --help | help | "") usage ;;
     *) usage >&2; die "unknown command '${command}'." ;;

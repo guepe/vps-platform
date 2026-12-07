@@ -25,5 +25,8 @@ case "${1:-}" in
         [[ -f "${APP_DIR}/settings.env" ]] || die "hello is not installed."
         log "hello: ready"
         ;;
-    *) die "usage: plugin.sh install|status" ;;
+    backup-paths)
+        printf '%s\n' "${APP_DIR}"
+        ;;
+    *) die "usage: plugin.sh install|status|backup-paths" ;;
 esac
