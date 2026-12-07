@@ -1,0 +1,40 @@
+# CouchDB, private by default: reachable on the host's loopback only
+# (COUCHDB_ADDRESS, default 127.0.0.1:5984) and, for a published route, by
+# Caddy through the shared proxy network under the alias couchdb-app.
+# The container runs as the operator so the backup can read the data.
+name: vps-platform-couchdb
+
+services:
+  couchdb:
+    image: ${COUCHDB_IMAGE:-couchdb:3}
+    restart: unless-stopped
+    user: "${COUCHDB_UID:?}:${COUCHDB_GID:?}"
+    ports:
+      - "${COUCHDB_ADDRESS:-127.0.0.1:5984}:5984"
+    volumes:
+      - type: bind
+        source: ${COUCHDB_DIR:?}/data
+        target: /opt/couchdb/data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${COUCHDB_DIR}/local.d
+        target: /opt/couchdb/etc/local.d
+        bind:
+          create_host_path: false
+    # 200 = up; 401 = up with authentication required. Anything else is a failure.
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5984/_up | grep -qE '^(200|401)$'"]
+      start_period: 30s
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      proxy:
+        aliases:
+          - couchdb-app
+
+networks:
+  proxy:
+    external: true
+    name: ${COUCHDB_NETWORK:?}

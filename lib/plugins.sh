@@ -9,7 +9,7 @@
 
 # The explicit list of built-in plugins. Each name must exist under plugins/.
 # shellcheck disable=SC2206
-BUILTIN_PLUGINS=(${VPS_PLATFORM_PLUGINS:-})
+BUILTIN_PLUGINS=(${VPS_PLATFORM_PLUGINS-couchdb})
 PLUGINS_DIR="${VPS_PLATFORM_PLUGINS_DIR:-${ROOT}/plugins}"
 
 plugin_list() {
