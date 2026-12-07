@@ -88,6 +88,25 @@ bin/vps-platform plugin status couchdb
 
 Les données sont dans `/opt/vps-platform/apps/couchdb/data`, donc la sauvegarde nocturne les couvre. Le test de restauration démarre la copie restaurée dans un conteneur isolé, sans réseau, s'y connecte avec les identifiants restaurés et indique combien de bases et de documents il a relus.
 
+## 6. WordPress
+
+```bash
+bin/vps-platform plugin install wordpress SITE HOTE     # SITE : minuscules, chiffres, tirets
+bin/vps-platform plugin status wordpress
+```
+
+Le premier site démarre aussi la MariaDB partagée. Chaque site suivant la réutilise avec sa propre base, son propre utilisateur de base (droits sur cette base seulement, aucun droit d’administration), son propre fichier de mot de passe et ses propres fichiers. `HOTE` publie le site par Caddy (HTTPS) ; sans lui, le site tourne sans route publique, et relancer `install` avec un hôte en ajoute une. Vous terminez la configuration de chaque site dans le navigateur. Relancer `install` conserve les mots de passe et les fichiers.
+
+MariaDB n’a aucun port publié : seuls les sites l’atteignent, sur un réseau privé.
+
+**Sauvegarde.** Les fichiers vivants de MariaDB ne sont jamais copiés (la copie d’une base en marche n’est pas cohérente). Avant chaque sauvegarde, le plugin écrit un dump cohérent par site (`apps/wordpress/dumps/SITE/db.sql`, avec les droits de l’utilisateur), puis la plateforme enregistre les dumps, les fichiers des sites et `inventory.txt`. Si un dump échoue, WordPress n’est pas sauvegardé cette nuit-là et `backup run` le signale ; les autres applications le sont quand même. Un site peut être restauré seul à partir de son dump.
+
+```bash
+bin/vps-platform backup inventory wordpress   # sites, hôtes, bases de l’instantané le plus récent, lus depuis le dépôt
+```
+
+Le test de restauration importe chaque dump restauré dans une MariaDB jetable sans réseau et indique, pour chaque site, les tables et l’adresse relues.
+
 ## Paramètres
 
 | Variable | Valeur par défaut | Rôle |
@@ -98,6 +117,8 @@ Les données sont dans `/opt/vps-platform/apps/couchdb/data`, donc la sauvegarde
 Utilisez les mêmes valeurs pour `init` et `status`.
 
 ## Répétition
+
+`tests/e6-wordpress.sh` fait de même pour deux sites WordPress sur une MariaDB.
 
 `tests/e5-couchdb.sh` exécute le plugin CouchDB sur le démon Docker local, dans un répertoire temporaire avec son propre réseau (Docker requis).
 

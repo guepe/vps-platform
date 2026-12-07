@@ -11,7 +11,7 @@ The first milestone delivers a foundation that works with zero applications inst
 - `init` prepares the Linux operator account, Docker Compose, and the platform directories.
 - `status` tells the operator whether the foundation is ready.
 
-CouchDB is the first plugin, followed by WordPress and Odoo (planned). [Read the plan and acceptance criteria.](PLAN.md)
+CouchDB and WordPress are the first plugins; Odoo is planned. [Read the plan and acceptance criteria.](PLAN.md)
 
 [Plugin guide](PLUGINS.md) · [Project decisions and handoff](HANDOFF.md)
 

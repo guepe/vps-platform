@@ -88,6 +88,25 @@ bin/vps-platform plugin status couchdb
 
 The data lives in `/opt/vps-platform/apps/couchdb/data`, so the nightly backup covers it. The restore test starts the restored copy in an isolated container with no network, signs in with the restored credentials and reports how many databases and documents it read back.
 
+## 6. WordPress
+
+```bash
+bin/vps-platform plugin install wordpress SITE HOST     # SITE: lowercase letters, digits, hyphens
+bin/vps-platform plugin status wordpress
+```
+
+The first site also starts the shared MariaDB. Each further site reuses it with its own database, its own database user (rights on that database only, no administrator rights), its own password file and its own files. `HOST` publishes the site through Caddy (HTTPS); without it the site runs with no public route, and running `install` again with a host adds one. You finish each site's setup in the browser. Running `install` again keeps the passwords and the files.
+
+MariaDB has no published port: only the sites reach it, on a private network.
+
+**Backup.** The live MariaDB files are never copied (a copy of a running database is not consistent). Before each backup the plugin writes one consistent dump per site (`apps/wordpress/dumps/SITE/db.sql`, with the user's grants), then the platform saves the dumps, the site files and `inventory.txt`. If a dump fails, WordPress is not saved that night and `backup run` reports it; other applications are still saved. A site can be restored on its own from its dump.
+
+```bash
+bin/vps-platform backup inventory wordpress   # sites, hosts, databases in the latest snapshot, read from the repository
+```
+
+The restore test imports each restored dump into a throwaway MariaDB with no network and reports the tables and the address it read back for every site.
+
 ## Settings
 
 | Variable | Default | Purpose |
@@ -98,6 +117,8 @@ The data lives in `/opt/vps-platform/apps/couchdb/data`, so the nightly backup c
 Use the same values for `init` and `status`.
 
 ## Rehearsal
+
+`tests/e6-wordpress.sh` does the same for two WordPress sites on one MariaDB.
 
 `tests/e5-couchdb.sh` runs the CouchDB plugin against the local Docker daemon, in a temporary directory with its own network (needs Docker).
 
