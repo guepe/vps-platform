@@ -4,7 +4,7 @@ Build a small self-hosting platform for an Ubuntu 24.04 VPS using Bash and Docke
 
 ## Working on this repository
 
-- Read [PLAN.md](PLAN.md) before changing code. Work on one milestone at a time and keep each commit focused on one change.
+- Read [HANDOFF.md](HANDOFF.md) and [PLAN.md](PLAN.md) before changing code. Work on one milestone at a time and keep each commit focused on one change.
 - Aim for an operator workflow with sensible defaults and explicit choices for access and application settings.
 - Check whether a small existing script or Compose file can be reused before introducing a new abstraction. Use `odoo-vps` as a reference and review each piece before bringing it over.
 - Keep scripts idempotent and ShellCheck clean. Preserve existing users, SSH keys, permissions and data on repeat runs. Keep secrets out of Git and command output.

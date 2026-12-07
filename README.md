@@ -13,6 +13,8 @@ This repository contains the project plan. The first milestone will deliver a fo
 
 CouchDB is the first planned plugin, followed by WordPress and Odoo. [Read the plan and acceptance criteria.](PLAN.md)
 
+[Project decisions and handoff](HANDOFF.md)
+
 ## Origins
 
 VPS Platform is an independent project that draws on the experience of [odoo-vps](https://github.com/guepe/odoo-vps). The earlier repository remains the reference for existing installations and recovery procedures.

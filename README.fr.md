@@ -13,6 +13,8 @@ Ce dépôt contient le plan du projet. Le premier lot livrera un socle utilisabl
 
 CouchDB sera le premier plugin, suivi de WordPress et d’Odoo. [Lire le plan et les critères de validation.](PLAN.fr.md)
 
+[Décisions et reprise du projet](HANDOFF.fr.md)
+
 ## Origine
 
 VPS Platform est un projet indépendant qui s’appuie sur le retour d’expérience d’[odoo-vps](https://github.com/guepe/odoo-vps). Le dépôt d’origine reste la référence pour les installations existantes et les procédures de reprise.
