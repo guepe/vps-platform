@@ -6,6 +6,10 @@ Ce plan décrit le fonctionnement visé. Le premier lot livre un socle
 utilisable sur un VPS Ubuntu 24.04 vierge. Les applications s’ajoutent
 ensuite sous forme de plugins distincts.
 
+Le backlog Scrum (épiques, user stories, roadmap et journal de sprint) est
+tenu dans un document vivant : [VPS Platform · Backlog SCRUM](https://claude.ai/artifact/WrgEzJcwK9ZxLxGsU6Dmay). Il est
+mis à jour à la fin de chaque sprint.
+
 ## 1. Préparer un VPS avec zéro application
 
 - `init` requiert les privilèges d’administration. Il crée

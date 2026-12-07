@@ -6,6 +6,10 @@ This plan describes the intended behavior. The first milestone delivers a
 working foundation on an empty Ubuntu 24.04 VPS. Applications are added as
 separate plugins.
 
+The Scrum backlog (epics, user stories, roadmap and sprint log) lives in a
+living document: [VPS Platform · Backlog SCRUM](https://claude.ai/artifact/WrgEzJcwK9ZxLxGsU6Dmay). Update it at the end
+of every sprint.
+
 ## 1. Prepare a VPS with zero applications
 
 - `init` requires administrative privileges. It creates or reuses the
