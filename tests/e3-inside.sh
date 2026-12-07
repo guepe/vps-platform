@@ -74,7 +74,6 @@ if [[ -z "$(find "${VPS_PLATFORM_DIR}/backup" -maxdepth 1 -name 'restore-*')" ]]
 if [[ "$(cat "${VPS_PLATFORM_DIR}/apps/orphan/db.sql")" == "orphan data" ]]; then pass "live data untouched"; else fail "live data changed"; fi
 out="$("${P}" backup status 2>&1)"
 if [[ "${out}" == *"last successful off-server copy 20"* && "${out}" == *"last successful restore from the repository 20"* ]]; then pass "status shows backup and restore as separate results"; else fail "status: ${out}"; fi
-restore_ok="$(sed -n 's/^RESTORE_LAST_OK=//p' "${VPS_PLATFORM_DIR}/backup/state.env")"
 
 echo "== an application with no snapshot cannot pass silently"
 mkdir -p "${VPS_PLATFORM_DIR}/apps/forgotten" && echo x >"${VPS_PLATFORM_DIR}/apps/forgotten/f"
@@ -82,9 +81,21 @@ out="$("${P}" backup restore-test 2>&1 || true)"
 if [[ "${out}" == *"[FAIL] forgotten: no snapshot in the repository."* ]]; then pass "missing snapshot named and failed"; else fail "forgotten app: ${out}"; fi
 rm -rf "${VPS_PLATFORM_DIR}/apps/forgotten"
 
+echo "== a snapshot that exists but omits an expected component fails (US 3.4)"
+export RESTIC_REPOSITORY="${REPO}" RESTIC_PASSWORD="${pw}"
+echo other >"${WORK}/other.txt"
+restic backup --quiet --tag app:orphan --host vps-platform "${WORK}/other.txt"
+out="$("${P}" backup restore-test --app orphan 2>&1 || true)"
+if [[ "${out}" == *"[FAIL] orphan"* && "${out}" == *"missing expected path(s): ${VPS_PLATFORM_DIR}/apps/orphan"* ]]; then pass "a tagged snapshot without the component is refused"; else fail "omitted component accepted: ${out}"; fi
+"${P}" backup run >/dev/null 2>&1
+out="$("${P}" backup restore-test --app orphan 2>&1)"
+if [[ "${out}" == *"[ok]   orphan"* ]]; then pass "a complete snapshot passes again"; else fail "recovery: ${out}"; fi
+unset RESTIC_REPOSITORY RESTIC_PASSWORD
+
 echo "== a snapshot that does not verify fails, and keeps the last success"
 : >"${VPS_PLATFORM_DIR}/apps/hello/settings.env"
 "${P}" backup run >/dev/null 2>&1
+restore_ok="$(sed -n 's/^RESTORE_LAST_OK=//p' "${VPS_PLATFORM_DIR}/backup/state.env")"
 out="$("${P}" backup restore-test --app hello 2>&1 || true)"
 if [[ "${out}" == *"[FAIL] hello"* && "${out}" == *"restored settings have no password"* ]]; then pass "unusable restored data is detected"; else fail "bad data accepted: ${out}"; fi
 if [[ "$(sed -n 's/^RESTORE_LAST_RESULT=//p' "${VPS_PLATFORM_DIR}/backup/state.env")" == failed \

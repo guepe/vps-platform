@@ -187,6 +187,17 @@ backup_verify_restored() {
     [[ -n "$(find "${RESTORED_APP_DIR}" -type f -print -quit 2>/dev/null)" ]]
 }
 
+# backup_missing_paths NAME RESTORED_DIR: the paths the application is expected to
+# have (what its plugin would save today) that are absent from the restored
+# snapshot. The expectation comes from the platform, never from the snapshot's
+# own manifest, so an omitted component cannot pass silently.
+backup_missing_paths() {
+    local name="$1" base="$2" p
+    while IFS= read -r p; do
+        [[ -e "${base}${p}" ]] || printf '%s\n' "${p}"
+    done < <(backup_app_paths "${name}" 2>/dev/null)
+}
+
 backup_restore_test() {
     local only="" snap_arg="" keep=0
     while [[ $# -gt 0 ]]; do
@@ -206,7 +217,7 @@ backup_restore_test() {
     for key in ${BACKUP_STATE_KEYS}; do printf -v "${key}" '%s' ""; done
     settings_load "${BACKUP_DIR}/state.env" "${BACKUP_STATE_KEYS}"
 
-    local rdir dir name snap failed=0 tested=0 ok_list="" label
+    local rdir dir name snap missing failed=0 tested=0 ok_list="" label
     label="$(backup_repo_label)"
     rdir="$(mktemp -d "${BACKUP_DIR}/restore-XXXXXX")"
     log "Restoring into ${rdir} (isolated: live applications are not touched)."
@@ -224,6 +235,12 @@ backup_restore_test() {
         # --no-cache: everything is fetched from the repository, never from a local copy.
         if ! restic --no-cache restore "${snap}" --target "${rdir}/${name}" --verify --quiet; then
             log "[FAIL] ${name}: snapshot ${snap} could not be restored."
+            failed=$((failed + 1))
+            continue
+        fi
+        missing="$(backup_missing_paths "${name}" "${rdir}/${name}")"
+        if [[ -n "${missing}" ]]; then
+            log "[FAIL] ${name}: snapshot ${snap} is missing expected path(s): $(printf '%s' "${missing}" | tr '\n' ' ')"
             failed=$((failed + 1))
             continue
         fi
