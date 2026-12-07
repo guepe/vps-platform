@@ -1,0 +1,18 @@
+# VPS Platform
+
+[Français](README.fr.md)
+
+A small foundation for self-hosting on Ubuntu 24.04 with Bash and Docker Compose. Prepare the VPS once, then add the applications you need.
+
+## Project status
+
+This repository contains the project plan. The first milestone will deliver a foundation that works with zero applications installed.
+
+- `init` will prepare the Linux operator account, Docker Compose, and the platform directories.
+- `status` will tell the operator whether the foundation is ready.
+
+CouchDB is the first planned plugin, followed by WordPress and Odoo. [Read the plan and acceptance criteria.](PLAN.md)
+
+## Origins
+
+VPS Platform is an independent project that draws on the experience of [odoo-vps](https://github.com/guepe/odoo-vps). The earlier repository remains the reference for existing installations and recovery procedures.
