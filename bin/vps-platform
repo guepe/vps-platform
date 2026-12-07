@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+# shellcheck source=lib/common.sh
+. "${ROOT}/lib/common.sh"
+
+usage() {
+    cat <<USAGE
+Usage: vps-platform <command>
+
+Commands:
+  init     Prepare the VPS (run with sudo)
+  status   Check that the platform is ready (run as the operator)
+USAGE
+}
+
+command="${1:-}"
+[[ $# -eq 0 ]] || shift
+case "${command}" in
+    init)
+        # shellcheck source=lib/init.sh
+        . "${ROOT}/lib/init.sh"
+        cmd_init "$@"
+        ;;
+    status)
+        # shellcheck source=lib/status.sh
+        . "${ROOT}/lib/status.sh"
+        cmd_status "$@"
+        ;;
+    -h | --help | help | "") usage ;;
+    *) usage >&2; die "unknown command '${command}'." ;;
+esac

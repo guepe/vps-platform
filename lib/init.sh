@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# `init`: prepare an Ubuntu 24.04 VPS with zero applications.
+# Safe to run again: existing accounts, SSH keys, permissions and
+# configuration are left as they are.
+#
+# Adapted from the Docker installation step of odoo-vps legacy/scripts/bootstrap.sh
+# (MIT, https://github.com/guepe/odoo-vps). Unlike the original, it does not
+# copy root's authorized_keys, upgrade packages or configure a firewall.
+
+init_usage() {
+    cat <<USAGE
+Usage: sudo vps-platform init --user NAME --ssh-key KEY
+
+  --user NAME      Linux operator account to create or reuse
+  --ssh-key KEY    SSH public key: path to a .pub file, or the key itself
+USAGE
+}
+
+init_read_key() {
+    local source="$1" key
+    if [[ -f "${source}" ]]; then
+        key="$(grep -v '^[[:space:]]*#' "${source}" | grep -m1 -v '^[[:space:]]*$' || true)"
+    else
+        key="${source}"
+    fi
+    [[ -n "${key}" ]] || die "no SSH public key found in '${source}'."
+    local tmp
+    tmp="$(mktemp)"
+    printf '%s\n' "${key}" >"${tmp}"
+    if ! ssh-keygen -l -f "${tmp}" >/dev/null 2>&1; then
+        rm -f "${tmp}"
+        die "the value given to --ssh-key is not a valid SSH public key."
+    fi
+    rm -f "${tmp}"
+    printf '%s\n' "${key}"
+}
+
+init_ensure_user() {
+    local name="$1"
+    if id "${name}" >/dev/null 2>&1; then
+        log "Operator account '${name}' already exists: kept as is."
+    else
+        useradd --create-home --shell /bin/bash --user-group "${name}"
+        log "Operator account '${name}' created."
+    fi
+}
+
+init_ensure_key() {
+    local name="$1" key="$2" home ssh_dir auth type blob
+    home="$(getent passwd "${name}" | cut -d: -f6)"
+    ssh_dir="${home}/.ssh"
+    auth="${ssh_dir}/authorized_keys"
+    [[ -d "${ssh_dir}" ]] || install -d -m 700 -o "${name}" -g "${name}" "${ssh_dir}"
+    [[ -e "${auth}" ]] || install -m 600 -o "${name}" -g "${name}" /dev/null "${auth}"
+    read -r type blob _ <<<"${key}"
+    if awk -v t="${type}" -v b="${blob}" \
+        '{ for (i = 1; i < NF; i++) if ($i == t && $(i + 1) == b) f = 1 } END { exit !f }' "${auth}"; then
+        log "SSH key already authorized for '${name}': kept as is."
+    else
+        [[ ! -s "${auth}" || -z "$(tail -c1 "${auth}")" ]] || printf '\n' >>"${auth}"
+        printf '%s\n' "${key}" >>"${auth}"
+        log "SSH key added for '${name}'."
+    fi
+}
+
+init_ensure_docker() {
+    if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
+        log "Docker and Compose already installed."
+        return
+    fi
+    log "Installing Docker and Compose from the official repository."
+    apt-get update -y
+    apt-get install -y ca-certificates curl gnupg
+    install -m 0755 -d /etc/apt/keyrings
+    curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+    chmod a+r /etc/apt/keyrings/docker.asc
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu %s stable\n' \
+        "$(dpkg --print-architecture)" "${VERSION_CODENAME}" >/etc/apt/sources.list.d/docker.list
+    apt-get update -y
+    apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+    if [[ -d /run/systemd/system ]]; then
+        systemctl enable --now docker
+    fi
+}
+
+init_ensure_docker_group() {
+    local name="$1"
+    if id -nG "${name}" | tr ' ' '\n' | grep -qx docker; then
+        log "'${name}' is already in the docker group."
+    else
+        usermod -aG docker "${name}"
+        log "'${name}' added to the docker group."
+    fi
+}
+
+init_ensure_dirs() {
+    local name="$1" dir
+    for dir in "${PLATFORM_DIR}" "${PLATFORM_DIR}/apps"; do
+        if [[ -d "${dir}" ]]; then
+            log "Directory ${dir} already exists: permissions kept."
+        else
+            install -d -m 750 -o "${name}" -g "${name}" "${dir}"
+            log "Directory ${dir} created."
+        fi
+    done
+}
+
+init_ensure_network() {
+    if docker network inspect "${PROXY_NETWORK}" >/dev/null 2>&1; then
+        log "Network ${PROXY_NETWORK} already exists."
+    else
+        docker network create "${PROXY_NETWORK}" >/dev/null
+        log "Network ${PROXY_NETWORK} created."
+    fi
+}
+
+cmd_init() {
+    local user="" key_source=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --user) user="${2:-}"; shift 2 ;;
+            --ssh-key) key_source="${2:-}"; shift 2 ;;
+            -h | --help) init_usage; return 0 ;;
+            *) init_usage >&2; die "unknown option '$1'." ;;
+        esac
+    done
+    [[ -n "${user}" && -n "${key_source}" ]] || { init_usage >&2; die "--user and --ssh-key are required."; }
+    [[ "$(id -u)" -eq 0 ]] || die "init needs administrative privileges: run it with sudo."
+    [[ "${user}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "'${user}' is not a valid Linux account name."
+    [[ "${user}" != "root" ]] || die "the operator account cannot be root."
+    command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is required (package openssh-client)."
+
+    local key
+    key="$(init_read_key "${key_source}")"
+
+    init_ensure_user "${user}"
+    init_ensure_key "${user}" "${key}"
+    init_ensure_docker
+    init_ensure_docker_group "${user}"
+    docker info >/dev/null 2>&1 || die "the Docker daemon is not running."
+    init_ensure_dirs "${user}"
+    init_ensure_network
+
+    log ""
+    log "Initialization done. Reconnect over SSH as '${user}', then run: vps-platform status"
+}
