@@ -124,7 +124,7 @@ backup_run() {
     done
     if [[ "${apps}" -eq 0 ]]; then
         log "No applications to back up."
-    elif ! restic check --quiet; then
+    elif ! restic check --quiet --no-lock; then
         log "[FAIL] repository check failed."
         failed=$((failed + 1))
     fi
@@ -156,7 +156,7 @@ backup_status() {
     fi
     backup_prepare
     log "Latest snapshot per application:"
-    restic snapshots --latest 1 --group-by tags --compact
+    restic snapshots --no-lock --latest 1 --group-by tags --compact
 }
 
 # backup_repo_label: where backups live, with no secret in it.
@@ -170,7 +170,7 @@ backup_repo_label() {
 
 # backup_latest_snapshot NAME: id of the newest snapshot tagged app:NAME, or nothing.
 backup_latest_snapshot() {
-    restic snapshots --host "${BACKUP_HOST}" --tag "app:$1" --latest 1 --json \
+    restic snapshots --no-lock --host "${BACKUP_HOST}" --tag "app:$1" --latest 1 --json \
         | python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(d[-1]["short_id"] if d else "")'
 }
 
@@ -233,7 +233,8 @@ backup_restore_test() {
             continue
         fi
         # --no-cache: everything is fetched from the repository, never from a local copy.
-        if ! restic --no-cache restore "${snap}" --target "${rdir}/${name}" --verify --quiet; then
+        # --no-lock: reading needs no lock, so an interrupted read can never leave one behind.
+        if ! restic --no-cache --no-lock restore "${snap}" --target "${rdir}/${name}" --verify --quiet; then
             log "[FAIL] ${name}: snapshot ${snap} could not be restored."
             failed=$((failed + 1))
             continue
