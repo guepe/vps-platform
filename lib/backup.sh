@@ -164,6 +164,9 @@ backup_schedule() {
     [[ "$(id -u)" -eq 0 ]] || die "schedule needs administrative privileges: run it with sudo."
     if [[ -z "${user}" ]] || ! id "${user}" >/dev/null 2>&1; then die "--user must name an existing account."; fi
     [[ "${at}" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || die "--time must look like 03:00."
+    if ! runuser -u "${user}" -- test -x "${ROOT}/bin/vps-platform" || ! runuser -u "${user}" -- test -r "${ROOT}/lib/backup.sh"; then
+        die "'${user}' cannot run ${ROOT}/bin/vps-platform (for example because it is under /root): put the repository where that account can read it, such as its home directory, and run schedule from there."
+    fi
     local unit=/etc/systemd/system/vps-platform-backup
     cat >"${unit}.service" <<UNIT
 [Unit]
