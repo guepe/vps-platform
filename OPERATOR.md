@@ -77,6 +77,17 @@ bin/vps-platform caddy unpublish NAME
 
 The upstream is a container name and port on the `vps-platform-proxy` network. The first route starts Caddy, further routes reload it, and removing the last one stops it. Optional settings go in `/opt/vps-platform/caddy/settings.env` (mode 0600): `CADDY_EMAIL` for the certificate contact, and `CADDY_TLS_INTERNAL=yes` to use Caddy's own certificate authority on a test or private network. The host name must already point to the server.
 
+## 5. CouchDB
+
+```bash
+bin/vps-platform plugin install couchdb
+bin/vps-platform plugin status couchdb
+```
+
+`install` creates an administrator account with a generated password in `/opt/vps-platform/apps/couchdb/settings.env` (mode 0600, never printed) and starts CouchDB. It is private: it listens on `127.0.0.1:5984` of the server only (change it with `COUCHDB_ADDRESS` in that file, never to a public address). To reach it from a browser or from Obsidian LiveSync, publish a route: `bin/vps-platform caddy publish couchdb HOST couchdb-app:5984`. Running `install` again keeps the credentials and the data.
+
+The data lives in `/opt/vps-platform/apps/couchdb/data`, so the nightly backup covers it. The restore test starts the restored copy in an isolated container with no network, signs in with the restored credentials and reports how many databases and documents it read back.
+
 ## Settings
 
 | Variable | Default | Purpose |
@@ -87,5 +98,7 @@ The upstream is a container name and port on the `vps-platform-proxy` network. T
 Use the same values for `init` and `status`.
 
 ## Rehearsal
+
+`tests/e5-couchdb.sh` runs the CouchDB plugin against the local Docker daemon, in a temporary directory with its own network (needs Docker).
 
 `tests/e1-rehearsal.sh` runs `init` and `status` in a disposable Ubuntu 24.04 container (needs Docker). It does not replace a rehearsal on a real VM, which also covers systemd and an actual SSH login.

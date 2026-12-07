@@ -77,6 +77,17 @@ bin/vps-platform caddy unpublish NOM
 
 La cible est un nom de conteneur et un port sur le réseau `vps-platform-proxy`. La première route démarre Caddy, les suivantes le rechargent, et retirer la dernière l’arrête. Des réglages facultatifs se placent dans `/opt/vps-platform/caddy/settings.env` (mode 0600) : `CADDY_EMAIL` pour le contact des certificats, et `CADDY_TLS_INTERNAL=yes` pour utiliser l’autorité de certification propre à Caddy sur un réseau de test ou privé. Le nom d’hôte doit déjà pointer vers le serveur.
 
+## 5. CouchDB
+
+```bash
+bin/vps-platform plugin install couchdb
+bin/vps-platform plugin status couchdb
+```
+
+`install` crée un compte administrateur dont le mot de passe est généré dans `/opt/vps-platform/apps/couchdb/settings.env` (mode 0600, jamais affiché) et démarre CouchDB. Il est privé : il écoute uniquement sur `127.0.0.1:5984` du serveur (modifiable avec `COUCHDB_ADDRESS` dans ce fichier, jamais vers une adresse publique). Pour l'atteindre depuis un navigateur ou Obsidian LiveSync, publiez une route : `bin/vps-platform caddy publish couchdb HOTE couchdb-app:5984`. Relancer `install` conserve les identifiants et les données.
+
+Les données sont dans `/opt/vps-platform/apps/couchdb/data`, donc la sauvegarde nocturne les couvre. Le test de restauration démarre la copie restaurée dans un conteneur isolé, sans réseau, s'y connecte avec les identifiants restaurés et indique combien de bases et de documents il a relus.
+
 ## Paramètres
 
 | Variable | Valeur par défaut | Rôle |
@@ -87,5 +98,7 @@ La cible est un nom de conteneur et un port sur le réseau `vps-platform-proxy`.
 Utilisez les mêmes valeurs pour `init` et `status`.
 
 ## Répétition
+
+`tests/e5-couchdb.sh` exécute le plugin CouchDB sur le démon Docker local, dans un répertoire temporaire avec son propre réseau (Docker requis).
 
 `tests/e1-rehearsal.sh` exécute `init` et `status` dans un conteneur Ubuntu 24.04 jetable (Docker requis). Elle ne remplace pas une répétition sur une vraie VM, qui couvre aussi systemd et une vraie connexion SSH.
