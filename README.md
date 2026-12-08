@@ -72,7 +72,7 @@ The install script only downloads the platform and links the command; it never t
   <tr>
     <td width="50%" valign="top">
       <b>Backups straight to S3</b><br>
-      One Restic snapshot per application, tagged by name, sent directly to the bucket. Databases are dumped consistently first; their live files are never copied.
+      One Restic snapshot per application, tagged by name, sent directly to the bucket. Databases are dumped consistently first; their live files are never copied. Old snapshots are pruned per application (7 daily, 4 weekly, 12 monthly by default).
     </td>
     <td width="50%" valign="top">
       <b>Restores that are actually tested</b><br>
@@ -122,6 +122,7 @@ The install script only downloads the platform and links the command; it never t
 | `monitor run \| status \| setup \| test \| schedule` | Check everything, alert only on changes, daily report, optional Telegram |
 | `restore [--list] [--app NAME]` | Rebuild applications from the repository on a new server |
 | `backup setup \| run [--app] \| status \| inventory \| restore-test \| schedule` | Back up, inspect and prove restores |
+| `backup retention [--dry-run]` | Apply or preview the retention policy (per application: 7 daily, 4 weekly, 12 monthly) |
 | `backup export-key \| confirm-key` | Keep a copy of the Restic password off the server, and prove it matches |
 | `update [NAME] [--check]` | Bring the images up to date, with a backup first and a way back |
 | `remove NAME [ITEM] [--confirm WORD]` | Take an application or a WordPress site out of service: plan first, final backup, files moved not deleted |

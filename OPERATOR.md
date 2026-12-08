@@ -67,6 +67,26 @@ bin/vps-platform backup restore-test --app NAME   # one application (add --snaps
 
 The test fetches the latest snapshot of each application **from the repository** (never from a local cache), restores it into an isolated directory under `/opt/vps-platform/backup/` with Restic's content verification, then asks the plugin to verify its own data. An application with no snapshot fails, so none can be skipped silently. The report names the snapshot and the repository it came from, and the directory is removed afterwards (`--keep` leaves it). `backup status` shows the last successful off-server copy and the last successful restore test as two separate results.
 
+### Retention: how many backups are kept
+
+Without a policy the repository would grow forever. After **every full backup that succeeded**, the platform forgets the old snapshots and prunes the repository, as `odoo-vps` did: for **each application**, it keeps the newest snapshot of each of the last **7 days**, **4 weeks** and **12 months**. Nothing is pruned after a failed backup, after a partial one (`backup run --app`), or while a backup is running. The newest snapshot of every application is always kept, and so are the removal markers that `vps-platform remove` leaves.
+
+To change the numbers, add them to `/opt/vps-platform/backup/backup.env` (the settings file, mode 0600):
+
+```
+BACKUP_KEEP_DAILY=7        # at least 1
+BACKUP_KEEP_WEEKLY=4
+BACKUP_KEEP_MONTHLY=12
+```
+
+```bash
+vps-platform backup retention --dry-run   # show what would be removed; change nothing
+vps-platform backup retention             # apply the policy now
+vps-platform backup status                # shows the policy and when it last ran
+```
+
+**Pruning cannot be undone.** On a repository that already holds many snapshots, run `backup retention --dry-run` before the first nightly backup after an upgrade. If the pruning itself fails, the backup is still saved, `backup status` says so, and the monitor raises a problem so the repository does not grow unnoticed. Snapshots of an application you removed are cut down by the same policy, but their last few days are kept: to erase them from the repository, forget them with Restic directly.
+
 ### Keep a copy of the Restic password off the server
 
 Without the password nothing in the repository can be read, even with the S3 keys, so losing the server and the password together loses the backups. Two commands make the copy and prove it:

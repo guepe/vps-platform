@@ -11,8 +11,8 @@
 
 BACKUP_DIR="${PLATFORM_DIR}/backup"
 BACKUP_HOST="vps-platform"   # fixed, so snapshots keep one identity after a VPS replacement
-BACKUP_KEYS="RESTIC_PASSWORD S3_ENDPOINT S3_BUCKET S3_REGION S3_PREFIX S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY BACKUP_REPOSITORY"
-BACKUP_STATE_KEYS="BACKUP_LAST_RUN BACKUP_LAST_RESULT BACKUP_LAST_OK RESTORE_LAST_RUN RESTORE_LAST_RESULT RESTORE_LAST_OK RESTORE_LAST_SNAPSHOTS BACKUP_KEY_CONFIRMED"
+BACKUP_KEYS="RESTIC_PASSWORD S3_ENDPOINT S3_BUCKET S3_REGION S3_PREFIX S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY BACKUP_REPOSITORY BACKUP_KEEP_DAILY BACKUP_KEEP_WEEKLY BACKUP_KEEP_MONTHLY"
+BACKUP_STATE_KEYS="BACKUP_LAST_RUN BACKUP_LAST_RESULT BACKUP_LAST_OK RESTORE_LAST_RUN RESTORE_LAST_RESULT RESTORE_LAST_OK RESTORE_LAST_SNAPSHOTS BACKUP_KEY_CONFIRMED RETENTION_LAST_RUN RETENTION_LAST_RESULT"
 
 backup_usage() {
     cat <<USAGE
@@ -28,6 +28,9 @@ Usage: vps-platform backup <command>
   confirm-key [--file FILE]
                            Check a copy of the Restic password you kept (read from the input, or from a
                            recovery file) against the real one, and record that a copy exists
+  retention [--dry-run]    Apply the retention policy now: keep the last 7 daily, 4 weekly and 12 monthly
+                           snapshots of each application (BACKUP_KEEP_DAILY/_WEEKLY/_MONTHLY in the settings);
+                           with --dry-run, show what would be removed and change nothing
   inventory NAME           Show what the latest snapshot of an application holds (read from the repository)
   status                   Show the last backup, the last restore test and the latest snapshots
   schedule --user NAME [--time HH:MM]
@@ -194,6 +197,49 @@ backup_inventory() {
         || die "snapshot ${snap} has no inventory for '${name}'."
 }
 
+# --- retention -----------------------------------------------------------------------------
+# After a backup that fully succeeded, old snapshots are forgotten and the repository pruned: per
+# application, the newest snapshot of each of the last N days, weeks and months is kept
+# (defaults 7, 4 and 12, like odoo-vps). Nothing is pruned after a failed backup or a partial run.
+# The removal markers `vps-platform remove` leaves are a group of their own, so they stay.
+
+# backup_retention_values: validate the three numbers and set BACKUP_KEEP_* to their defaults.
+backup_retention_values() {
+    BACKUP_KEEP_DAILY="${BACKUP_KEEP_DAILY:-7}" BACKUP_KEEP_WEEKLY="${BACKUP_KEEP_WEEKLY:-4}" BACKUP_KEEP_MONTHLY="${BACKUP_KEEP_MONTHLY:-12}"
+    local k
+    for k in BACKUP_KEEP_DAILY BACKUP_KEEP_WEEKLY BACKUP_KEEP_MONTHLY; do
+        [[ "${!k}" =~ ^[0-9]{1,4}$ ]] || die "${k} must be a whole number (it is '${!k}')."
+    done
+    [[ "${BACKUP_KEEP_DAILY}" -ge 1 ]] || die "BACKUP_KEEP_DAILY must be at least 1: the newest snapshot of each application is always kept."
+}
+
+# backup_retention [--dry-run]: forget what the policy no longer keeps, then prune.
+backup_retention() {
+    local dry=0
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --dry-run) dry=1; shift ;;
+            *) backup_usage >&2; die "unknown option '$1'." ;;
+        esac
+    done
+    install -d -m 700 "${BACKUP_DIR}"
+    if [[ "${BACKUP_LOCK_HELD:-0}" != 1 ]]; then
+        exec 9>"${BACKUP_DIR}/lock"
+        flock -n 9 || die "a backup, restore or update is already running."
+    fi
+    backup_prepare
+    backup_retention_values
+    local args=(--host "${BACKUP_HOST}" --group-by tags --keep-daily "${BACKUP_KEEP_DAILY}" --keep-weekly "${BACKUP_KEEP_WEEKLY}" --keep-monthly "${BACKUP_KEEP_MONTHLY}")
+    log "Retention: the last ${BACKUP_KEEP_DAILY} daily, ${BACKUP_KEEP_WEEKLY} weekly and ${BACKUP_KEEP_MONTHLY} monthly snapshots of each application."
+    if [[ "${dry}" -eq 1 ]]; then
+        restic forget --dry-run "${args[@]}"
+        log "Dry run: nothing was removed."
+        return 0
+    fi
+    restic forget --prune --quiet "${args[@]}"
+    log "Old snapshots removed and the repository pruned."
+}
+
 backup_save_state() {
     # shellcheck disable=SC2086
     settings_save "${BACKUP_DIR}/state.env" ${BACKUP_STATE_KEYS}
@@ -242,9 +288,22 @@ backup_run() {
     done
     if [[ "${apps}" -eq 0 ]]; then
         log "No applications to back up."
-    elif ! restic check --quiet --no-lock; then
-        log "[FAIL] repository check failed."
-        failed=$((failed + 1))
+    else
+        # Retention only after a full run that succeeded: a failure or a partial run prunes nothing.
+        if [[ "${failed}" -eq 0 && -z "${only}" ]]; then
+            RETENTION_LAST_RUN="$(date -u +%FT%TZ)"
+            if (backup_retention_values && restic forget --prune --quiet --host "${BACKUP_HOST}" --group-by tags \
+                --keep-daily "${BACKUP_KEEP_DAILY}" --keep-weekly "${BACKUP_KEEP_WEEKLY}" --keep-monthly "${BACKUP_KEEP_MONTHLY}"); then
+                RETENTION_LAST_RESULT="ok"
+            else
+                RETENTION_LAST_RESULT="failed"
+                log "[WARN] retention: the backups were saved, but the old snapshots could not be pruned (vps-platform backup retention shows why)."
+            fi
+        fi
+        if ! restic check --quiet --no-lock; then
+            log "[FAIL] repository check failed."
+            failed=$((failed + 1))
+        fi
     fi
 
     if [[ -z "${only}" ]]; then
@@ -280,6 +339,12 @@ backup_status() {
         log "Password copy: NOT confirmed. Without a copy kept outside this server the backups cannot be read after a loss: vps-platform backup export-key --to FILE, then backup confirm-key."
     fi
     backup_prepare
+    local policy="keeps ${BACKUP_KEEP_DAILY:-7} daily, ${BACKUP_KEEP_WEEKLY:-4} weekly, ${BACKUP_KEEP_MONTHLY:-12} monthly snapshots per application"
+    if [[ -z "${RETENTION_LAST_RUN}" ]]; then
+        log "Retention:     ${policy}; not applied yet."
+    else
+        log "Retention:     ${policy}; last applied ${RETENTION_LAST_RUN} (${RETENTION_LAST_RESULT})."
+    fi
     log "Latest snapshot per application:"
     restic snapshots --no-lock --latest 1 --group-by tags --compact
 }
@@ -483,6 +548,7 @@ cmd_backup() {
         status) backup_status ;;
         inventory) backup_inventory "$@" ;;
         export-key) backup_export_key "$@" ;;
+        retention) backup_retention "$@" ;;
         confirm-key) backup_confirm_key "$@" ;;
         schedule) backup_schedule "$@" ;;
         -h | --help | help | "") backup_usage ;;

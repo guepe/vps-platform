@@ -178,6 +178,14 @@ state "BACKUP_LAST_RUN=${now}" "BACKUP_LAST_RESULT=ok" "BACKUP_LAST_OK=${now}" "
 out="$("${P}" monitor run 2>&1)" && rc=0 || rc=$?
 has "it clears once a copy is confirmed" "${rc}" 0
 
+echo "== retention that could not prune"
+state "BACKUP_LAST_RUN=${now}" "BACKUP_LAST_RESULT=ok" "BACKUP_LAST_OK=${now}" "RESTORE_LAST_RUN=${now}" "RESTORE_LAST_RESULT=ok" "RESTORE_LAST_OK=${now}" "RETENTION_LAST_RUN=${now}" "RETENTION_LAST_RESULT=failed"
+out="$("${P}" monitor run 2>&1 || true)"
+has "a pruning that failed is a problem of its own" "${out}" "old snapshots could not be pruned"
+state "BACKUP_LAST_RUN=${now}" "BACKUP_LAST_RESULT=ok" "BACKUP_LAST_OK=${now}" "RESTORE_LAST_RUN=${now}" "RESTORE_LAST_RESULT=ok" "RESTORE_LAST_OK=${now}" "RETENTION_LAST_RUN=${now}" "RETENTION_LAST_RESULT=ok"
+"${P}" monitor run >/dev/null 2>&1
+pass "and it clears when the next pruning works"
+
 echo "== system limits"
 printf 'MONITOR_DISK_THRESHOLD=0\n' >"${W}/lim.env"; chmod 600 "${W}/lim.env"
 "${P}" monitor setup --from-file "${W}/lim.env" >/dev/null

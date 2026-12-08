@@ -102,6 +102,44 @@ if [[ "$("${P}" backup status 2>&1 | grep '^Backup:')" == "${out_before}" ]]; th
 out="$("${P}" backup run --app nothere 2>&1 || true)"
 if [[ "${out}" == *"no application named"* ]]; then pass "an unknown application is refused"; else fail "unknown app: ${out}"; fi
 
+echo "== retention: the newest snapshot of each of the last N days, weeks and months, per application"
+export RESTIC_REPOSITORY="${REPO}" RESTIC_PASSWORD="${pw}"
+snap_count() { restic snapshots --json --tag "$1" | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))'; }
+seed() { restic backup --quiet --tag "$1" ${3:+--tag "$3"} --host vps-platform --time "$(date -u -d "$2 days ago" '+%F 03:00:00')" "${VPS_PLATFORM_DIR}/apps/hello/data.txt"; }
+for d in 1 2 3 4 5 6 7 8 9 10 11 12; do seed app:hello "${d}"; done
+before="$(snap_count app:hello)"
+if [[ "${before}" -ge 13 ]]; then pass "twelve older daily snapshots of hello are in the repository (${before})"; else fail "seeding: ${before}"; fi
+out="$("${P}" backup retention --dry-run 2>&1)"
+if [[ "${out}" == *"Dry run: nothing was removed"* && "${out}" == *"last 7 daily, 4 weekly and 12 monthly"* ]]; then pass "--dry-run shows the default policy and removes nothing"; else fail "dry run: ${out}"; fi
+if [[ "$(snap_count app:hello)" == "${before}" ]]; then pass "the snapshots are all still there after a dry run"; else fail "dry run changed the repository"; fi
+printf 'BACKUP_KEEP_DAILY=3\nBACKUP_KEEP_WEEKLY=0\nBACKUP_KEEP_MONTHLY=0\n' >>"${VPS_PLATFORM_DIR}/backup/backup.env"
+"${P}" backup run --app hello >/dev/null 2>&1
+if [[ "$(snap_count app:hello)" -gt "${before}" ]]; then pass "a partial run (--app) adds a snapshot and prunes nothing"; else fail "partial run pruned or saved nothing"; fi
+touch "${VPS_PLATFORM_DIR}/apps/hello/fail-prepare"
+mid="$(snap_count app:hello)"
+"${P}" backup run >/dev/null 2>&1 || true
+rm -f "${VPS_PLATFORM_DIR}/apps/hello/fail-prepare"
+if [[ "$(snap_count app:hello)" == "${mid}" ]]; then pass "a backup that failed prunes nothing"; else fail "pruned after a failure"; fi
+out="$("${P}" backup run 2>&1)"
+if [[ "$(snap_count app:hello)" == 3 ]]; then pass "after a full successful run, hello keeps its 3 newest days"; else fail "hello has $(snap_count app:hello) snapshots: ${out}"; fi
+if [[ "$(snap_count app:orphan)" -ge 1 ]]; then pass "the other applications keep theirs (their own policy)"; else fail "orphan lost its snapshots"; fi
+out="$("${P}" backup status 2>&1)"
+if [[ "${out}" == *"Retention:     keeps 3 daily, 0 weekly, 0 monthly"* && "${out}" == *"(ok)"* ]]; then pass "status shows the policy and when it last ran"; else fail "status: ${out}"; fi
+# a removal marker is a group of its own: it survives even the strictest policy
+for d in 3 2 1; do seed app:gone "${d}"; done
+seed app:gone 0 removed
+printf 'BACKUP_KEEP_DAILY=1\n' >>"${VPS_PLATFORM_DIR}/backup/backup.env"
+"${P}" backup retention >/dev/null 2>&1
+if [[ "$(snap_count removed)" == 1 ]]; then pass "the removal marker survives the retention"; else fail "marker pruned"; fi
+if [[ "$(snap_count app:gone)" == 2 ]]; then pass "and the application's own snapshots are cut down separately (1 + the marker)"; else fail "app:gone has $(snap_count app:gone)"; fi
+for bad in "abc" "0"; do
+    sed -i "s/^BACKUP_KEEP_DAILY=.*/BACKUP_KEEP_DAILY=${bad}/" "${VPS_PLATFORM_DIR}/backup/backup.env"
+    out="$("${P}" backup retention 2>&1 || true)"
+    if [[ "${out}" == *"BACKUP_KEEP_DAILY must be"* ]]; then pass "BACKUP_KEEP_DAILY=${bad} is refused"; else fail "accepted ${bad}: ${out}"; fi
+done
+sed -i '/^BACKUP_KEEP_/d' "${VPS_PLATFORM_DIR}/backup/backup.env"
+unset RESTIC_REPOSITORY RESTIC_PASSWORD
+
 echo "== status, state and lock"
 out="$("${P}" backup status 2>&1)"
 if [[ "${out}" == *"last successful off-server copy 20"* && "${out}" == *"Restore test:  none yet."* && "${out}" == *"app:hello"* ]]; then pass "status shows the last success and snapshots"; else fail "status: ${out}"; fi

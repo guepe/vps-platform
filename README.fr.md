@@ -72,7 +72,7 @@ Le script d’installation ne fait que télécharger la plateforme et lier la co
   <tr>
     <td width="50%" valign="top">
       <b>Sauvegardes directement vers S3</b><br>
-      Un instantané Restic par application, étiqueté par nom, envoyé directement au bucket. Les bases sont d’abord exportées de façon cohérente ; leurs fichiers vivants ne sont jamais copiés.
+      Un instantané Restic par application, étiqueté par nom, envoyé directement au bucket. Les bases sont d’abord exportées de façon cohérente ; leurs fichiers vivants ne sont jamais copiés. Les anciens instantanés sont élagués par application (7 quotidiens, 4 hebdomadaires, 12 mensuels par défaut).
     </td>
     <td width="50%" valign="top">
       <b>Des restaurations réellement testées</b><br>
@@ -122,6 +122,7 @@ Le script d’installation ne fait que télécharger la plateforme et lier la co
 | `monitor run \| status \| setup \| test \| schedule` | Contrôle tout, n’alerte qu’aux changements, compte rendu quotidien, Telegram facultatif |
 | `restore [--list] [--app NOM]` | Reconstruit les applications depuis le dépôt sur un nouveau serveur |
 | `backup setup \| run [--app] \| status \| inventory \| restore-test \| schedule` | Sauvegarde, inspecte et prouve les restaurations |
+| `backup retention [--dry-run]` | Applique ou prévisualise la politique de rétention (par application : 7 quotidiens, 4 hebdomadaires, 12 mensuels) |
 | `backup export-key \| confirm-key` | Garde une copie du mot de passe Restic hors du serveur et prouve qu’elle correspond |
 | `update [NOM] [--check]` | Met les images à jour, avec une sauvegarde d’abord et un retour en arrière possible |
 | `remove NOM [ELEMENT] [--confirm MOT]` | Retire une application ou un site WordPress : plan d’abord, sauvegarde finale, fichiers déplacés et non supprimés |

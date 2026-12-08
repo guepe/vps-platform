@@ -216,6 +216,9 @@ monitor_check_backups() {
     else
         check_ok "a copy of the Restic password is confirmed outside the server"
     fi
+    if [[ "${RETENTION_LAST_RESULT}" == failed ]]; then
+        check_problem backup:retention "old snapshots could not be pruned at the last backup (${RETENTION_LAST_RUN}): the repository keeps growing (vps-platform backup retention shows why)"
+    fi
     if [[ -z "${BACKUP_LAST_RUN}" ]]; then
         check_problem backup:never "no backup has run yet"
     elif [[ "${BACKUP_LAST_RESULT}" != ok ]]; then

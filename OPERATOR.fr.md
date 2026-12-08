@@ -67,6 +67,26 @@ bin/vps-platform backup restore-test --app NOM    # une application (ajoutez --s
 
 Le test récupère le dernier instantané de chaque application **depuis le dépôt** (jamais depuis un cache local), le restaure dans un répertoire isolé sous `/opt/vps-platform/backup/` avec la vérification de contenu de Restic, puis demande au plugin de vérifier ses propres données. Une application sans instantané échoue : aucune ne peut être ignorée en silence. Le rapport nomme l’instantané et le dépôt d’où il vient, et le répertoire est supprimé ensuite (`--keep` le conserve). `backup status` montre la dernière copie hors serveur réussie et le dernier test de restauration réussi comme deux résultats séparés.
 
+### Rétention : combien de sauvegardes sont conservées
+
+Sans politique, le dépôt grossirait sans fin. Après **chaque sauvegarde complète réussie**, la plateforme oublie les anciens instantanés et élague le dépôt, comme le faisait `odoo-vps` : pour **chaque application**, elle garde le plus récent instantané de chacun des **7 derniers jours**, des **4 dernières semaines** et des **12 derniers mois**. Rien n’est élagué après une sauvegarde en échec, après une sauvegarde partielle (`backup run --app`), ni pendant qu’une sauvegarde tourne. Le plus récent instantané de chaque application est toujours conservé, ainsi que les marqueurs de retrait que laisse `vps-platform remove`.
+
+Pour changer les nombres, ajoutez-les à `/opt/vps-platform/backup/backup.env` (le fichier de réglages, mode 0600) :
+
+```
+BACKUP_KEEP_DAILY=7        # au moins 1
+BACKUP_KEEP_WEEKLY=4
+BACKUP_KEEP_MONTHLY=12
+```
+
+```bash
+vps-platform backup retention --dry-run   # montre ce qui serait supprimé ; ne change rien
+vps-platform backup retention             # applique la politique maintenant
+vps-platform backup status                # affiche la politique et sa dernière application
+```
+
+**L’élagage est irréversible.** Sur un dépôt qui contient déjà beaucoup d’instantanés, lancez `backup retention --dry-run` avant la première sauvegarde nocturne qui suit une mise à jour. Si l’élagage lui-même échoue, la sauvegarde est tout de même faite, `backup status` le dit et la surveillance signale un problème, pour que le dépôt ne grossisse pas sans qu’on le voie. Les instantanés d’une application retirée sont réduits par la même politique, mais ses derniers jours sont gardés : pour les effacer du dépôt, oubliez-les avec Restic directement.
+
 ### Gardez une copie du mot de passe Restic hors du serveur
 
 Sans le mot de passe rien du dépôt ne peut être lu, même avec les clés S3 : perdre le serveur et le mot de passe en même temps fait perdre les sauvegardes. Deux commandes font la copie et la prouvent :
