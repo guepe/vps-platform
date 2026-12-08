@@ -28,6 +28,18 @@ case "${1:-}" in
     backup-paths)
         printf '%s\n' "${APP_DIR}"
         ;;
+    images)
+        printf '%s\n' "${HELLO_IMAGES:-fixture/one:1}"
+        ;;
+    outdated)
+        # The test says what is behind by writing lines "REF OLD NEW" in this file; update clears it.
+        [[ ! -f "${APP_DIR}/outdated" ]] || cat "${APP_DIR}/outdated"
+        ;;
+    update)
+        [[ ! -f "${APP_DIR}/fail-update" ]] || die "hello: update failed."
+        date +%s%N >>"${APP_DIR}/updated"
+        rm -f "${APP_DIR}/outdated"
+        ;;
     remove-plan)
         log "  - (fixture) stop hello"
         ;;

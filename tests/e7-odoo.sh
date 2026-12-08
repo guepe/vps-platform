@@ -195,6 +195,37 @@ has "the instance still answers with the existing database" "$(login)" '"uid": 2
 dbs="$(psql_live postgres "SELECT datname FROM pg_database")"
 lacks "no database can be created once the manager is off" "${dbs}" blocked
 
+# Updates: PostgreSQL's image and the recipe's base image.
+imgs="$("${PLUGIN}" images)"
+has "the plugin lists PostgreSQL" "${imgs}" "postgres:16"
+has "and the base image of the recipe, without its digest" "${imgs}" "odoo:19.0"
+orig_id="$(docker image inspect postgres:16 --format '{{.Id}}')"
+printf 'FROM postgres:16\nLABEL vps.test=update\n' | docker build -q -t postgres:16 - >/dev/null
+new_id="$(docker image inspect postgres:16 --format '{{.Id}}')"
+"${PLUGIN}" outdated >/dev/null 2>&1 || fail "outdated must succeed when nothing is behind"
+has "a newer PostgreSQL image is reported as behind" "$("${PLUGIN}" outdated)" "postgres:16 ${orig_id}"
+"${PLUGIN}" update >/dev/null 2>&1 || fail "update failed"
+has "PostgreSQL now runs the new image" "$(docker inspect "$(docker ps -q --filter label=com.docker.compose.project=vps-platform-odoo --filter label=com.docker.compose.service=postgres)" --format '{{.Image}}')" "${new_id}"
+has "the data survived (the volume is kept)" "$(psql_live "${DB}" "SELECT name FROM res_partner WHERE name='Persist Test'")" "Persist Test"
+has "Odoo still signs in" "$(login)" '"uid": 2'
+docker tag "${orig_id}" postgres:16
+has "the update itself pinned the recipe to the current base image" "$(grep -m1 '^FROM' "${APP_DIR}/image/Dockerfile")" "@sha256:"
+out="$("${PLUGIN}" image-update 2>&1)" || fail "image-update failed: ${out}"
+has "image-update then has nothing to do" "${out}" "already pinned to the current odoo:19.0"
+# An older pin: the base moved on, image-update pins to the new one and rebuilds.
+python3 -I - "${APP_DIR}/image/Dockerfile" <<'PY'
+import re, sys
+p = sys.argv[1]
+s = open(p).read()
+s = re.sub(r"(?m)^FROM\s+\S+", "FROM odoo:19.0@sha256:" + "0" * 64, s, count=1)
+open(p, "w").write(s)
+PY
+has "a recipe pinned to another digest is reported as behind" "$("${PLUGIN}" outdated)" "odoo:19.0 recipe:sha256:0000"
+out="$("${PLUGIN}" image-update 2>&1)" || fail "image-update after an old pin failed: ${out}"
+has "image-update pins it to the current base again" "${out}" "the recipe is now pinned to odoo:19.0@sha256:"
+ok "and nothing is behind" test -z "$("${PLUGIN}" outdated)"
+has "Odoo runs after the rebuild" "$(login)" '"uid": 2'
+
 # A failed dump must stop the backup of this application.
 docker stop "$(docker ps -q --filter label=com.docker.compose.project=vps-platform-odoo --filter label=com.docker.compose.service=postgres)" >/dev/null
 if "${PLUGIN}" prepare-backup >/dev/null 2>&1; then fail "prepare-backup succeeded with PostgreSQL down"; else pass "prepare-backup fails when PostgreSQL is down"; fi

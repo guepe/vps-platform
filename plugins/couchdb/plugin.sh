@@ -7,6 +7,8 @@ log() { printf '%s\n' "$*"; }
 . "${VPS_PLATFORM_LIB}/settings.sh"
 # shellcheck source=/dev/null
 . "${VPS_PLATFORM_LIB}/compose-check.sh"
+# shellcheck source=/dev/null
+. "${VPS_PLATFORM_LIB}/outdated.sh"
 
 KEYS="COUCHDB_USER COUCHDB_PASSWORD COUCHDB_ADDRESS COUCHDB_IMAGE"
 SETTINGS="${APP_DIR}/settings.env"
@@ -70,6 +72,18 @@ case "${1:-}" in
         log "  private access: http://${COUCHDB_ADDRESS} (this server only)"
         log "  public route:   vps-platform caddy publish couchdb HOST couchdb-app:5984"
         log "  admin user:     ${COUCHDB_USER} (password: ${SETTINGS})"
+        ;;
+    images)
+        load_settings "${SETTINGS}"
+        printf '%s\n' "${COUCHDB_IMAGE:-couchdb:3}"
+        ;;
+    outdated)
+        outdated_images vps-platform-couchdb
+        ;;
+    update)
+        # The images were pulled: install is idempotent and recreates the container if its image changed.
+        [[ -f "${SETTINGS}" ]] || die "couchdb is not installed."
+        exec "$0" install
         ;;
     remove-plan)
         log "  - stop and delete the CouchDB container"

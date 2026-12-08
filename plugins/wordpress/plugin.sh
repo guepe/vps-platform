@@ -12,6 +12,8 @@ ROOT="$(dirname "${VPS_PLATFORM_LIB}")"
 # shellcheck source=/dev/null
 . "${VPS_PLATFORM_LIB}/compose-check.sh"
 # shellcheck source=/dev/null
+. "${VPS_PLATFORM_LIB}/outdated.sh"
+# shellcheck source=/dev/null
 . "${VPS_PLATFORM_LIB}/caddy.sh"
 
 SETTINGS="${APP_DIR}/settings.env"
@@ -365,6 +367,26 @@ case "${1:-}" in
             n=$((n + 1))
         done
         log "  ${n} site(s)"
+        ;;
+    images)
+        load_main
+        printf '%s\n' "${MARIADB_IMAGE:-mariadb:11.4}" "${WORDPRESS_IMAGE:-wordpress:6-apache}" "${WORDPRESS_CLI_IMAGE:-wordpress:cli}"
+        ;;
+    outdated)
+        { outdated_images vps-platform-wordpress-db; outdated_images vps-platform-wp-; } | sort -u
+        ;;
+    update)
+        # The images were pulled: bring MariaDB up with its new image, then each site. No data is touched.
+        [[ -f "${SETTINGS}" ]] || die "wordpress is not installed."
+        load_main
+        wp_env
+        db_compose up -d --wait >/dev/null
+        update_sites=()
+        while IFS= read -r site; do [[ -z "${site}" ]] || update_sites+=("${site}"); done < <(list_sites)
+        for site in ${update_sites[@]+"${update_sites[@]}"}; do
+            site_compose "${site}" up -d --wait >/dev/null
+            log "wordpress: ${site}: running with the current images."
+        done
         ;;
     remove-plan)
         if [[ -n "${2:-}" ]]; then

@@ -11,6 +11,8 @@ ROOT="$(dirname "${VPS_PLATFORM_LIB}")"
 # shellcheck source=/dev/null
 . "${VPS_PLATFORM_LIB}/compose-check.sh"
 # shellcheck source=/dev/null
+. "${VPS_PLATFORM_LIB}/outdated.sh"
+# shellcheck source=/dev/null
 . "${VPS_PLATFORM_LIB}/caddy.sh"
 
 SETTINGS="${APP_DIR}/settings.env"
@@ -70,6 +72,31 @@ warn_image_pins() {
     if [[ "${n}" -gt 0 ]]; then
         log "odoo: warning: ${n} Python package(s) in the image recipe are not pinned with ==: a rebuild may install other versions."
     fi
+}
+
+# pin_recipe_base: write the digest of the local base image into the recipe's FROM line.
+pin_recipe_base() {
+    local from base digest new
+    from="$(grep -m1 -iE '^FROM ' "${IMAGE_DIR}/Dockerfile" | awk '{print $2}')"
+    base="${from%%@*}"
+    digest="$(docker image inspect "${base}" --format '{{index .RepoDigests 0}}' 2>/dev/null </dev/null || true)"
+    if [[ -z "${digest}" ]]; then
+        log "odoo: the base image ${base} has no digest on this server: pull it first."
+        return 0
+    fi
+    new="${base}@${digest#*@}"
+    if [[ "${from}" == "${new}" ]]; then
+        log "odoo: the recipe is already pinned to the current ${base}."
+        return 0
+    fi
+    python3 -I - "${IMAGE_DIR}/Dockerfile" "${new}" <<'PY'
+import re, sys
+path, new = sys.argv[1], sys.argv[2]
+s = open(path).read()
+s = re.sub(r"(?im)^FROM\s+\S+", "FROM " + new, s, count=1)
+open(path, "w").write(s)
+PY
+    log "odoo: the recipe is now pinned to ${new}"
 }
 
 # ensure_image: build the image from the recipe folder when it is missing here.
@@ -218,6 +245,44 @@ case "${1:-}" in
         log "  public route:   ${ODOO_HOST:+https://${ODOO_HOST}}"
         log "  databases:      ${dbs} (create one in the browser if there is none)"
         log "  master password: in ${SETTINGS}"
+        ;;
+    images)
+        load_settings "${SETTINGS}"
+        printf '%s\n' "${POSTGRES_IMAGE:-postgres:16}"
+        if [[ -f "${IMAGE_DIR}/Dockerfile" ]]; then
+            base="$(grep -m1 -iE '^FROM ' "${IMAGE_DIR}/Dockerfile" | awk '{print $2}')"
+            printf '%s\n' "${base%%@*}"
+        else
+            printf '%s\n' "${ODOO_IMAGE:-odoo:19.0}"
+        fi
+        ;;
+    outdated)
+        load_settings "${SETTINGS}"
+        outdated_images vps-platform-odoo
+        if [[ -f "${IMAGE_DIR}/Dockerfile" ]]; then
+            from="$(grep -m1 -iE '^FROM ' "${IMAGE_DIR}/Dockerfile" | awk '{print $2}')"
+            base="${from%%@*}"
+            digest="$(docker image inspect "${base}" --format '{{index .RepoDigests 0}}' 2>/dev/null </dev/null || true)"
+            # The recipe is pinned to a base that is no longer the current one.
+            if [[ -n "${digest}" && "${from}" != "${base}@${digest#*@}" ]]; then
+                printf '%s %s %s\n' "${base}" "recipe:${from#*@}" "current:${digest#*@}"
+            fi
+        fi
+        ;;
+    update)
+        # The images were pulled. With a recipe, pin it to the new base and rebuild; then recreate.
+        [[ -f "${SETTINGS}" ]] || die "odoo is not installed."
+        load_settings "${SETTINGS}"
+        if [[ -f "${IMAGE_DIR}/Dockerfile" ]]; then pin_recipe_base; fi
+        exec "$0" install
+        ;;
+    image-update)
+        # Pull the base image of the recipe, pin the recipe to it, rebuild and restart Odoo.
+        [[ -f "${IMAGE_DIR}/Dockerfile" ]] || die "odoo: no image recipe: run 'vps-platform plugin run odoo image-init' first."
+        base="$(grep -m1 -iE '^FROM ' "${IMAGE_DIR}/Dockerfile" | awk '{print $2}')"
+        docker pull -q "${base%%@*}" >/dev/null </dev/null || die "odoo: could not pull ${base%%@*}."
+        pin_recipe_base
+        exec "$0" install
         ;;
     remove-plan)
         log "  - stop and delete the Odoo and PostgreSQL containers"

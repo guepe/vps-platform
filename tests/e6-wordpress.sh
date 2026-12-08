@@ -246,6 +246,26 @@ has "and finds its address" "$(grep 'gamma:' <<<"${out}")" "siteurl"
 ok "import leaves no temporary directory" test -z "$(find "${APP_DIR}" -maxdepth 1 -name 'import-tmp.*' -print -quit)"
 
 # ---------------------------------------------------------------------------
+# Updates: the images are listed, and a newer MariaDB image is picked up without touching the sites.
+# ---------------------------------------------------------------------------
+imgs="$("${PLUGIN}" images)"
+has "the plugin lists MariaDB" "${imgs}" "mariadb:11.4"
+has "and WordPress" "${imgs}" "wordpress:6-apache"
+has "and WP-CLI" "${imgs}" "wordpress:cli"
+"${PLUGIN}" outdated >/dev/null 2>&1 || fail "outdated must succeed when nothing is behind"
+ok "nothing is behind at first" test -z "$("${PLUGIN}" outdated)"
+orig_id="$(docker image inspect mariadb:11.4 --format '{{.Id}}')"
+printf 'FROM mariadb:11.4\nLABEL vps.test=update\n' | docker build -q -t mariadb:11.4 - >/dev/null
+new_id="$(docker image inspect mariadb:11.4 --format '{{.Id}}')"
+has "a newer MariaDB image is reported as behind" "$("${PLUGIN}" outdated)" "mariadb:11.4 ${orig_id}"
+"${PLUGIN}" update >/dev/null 2>&1 || fail "update failed"
+has "MariaDB now runs the new image" "$(docker inspect vps-platform-wordpress-db-mariadb-1 --format '{{.Image}}')" "${new_id}"
+has "the sites still read their data" "$("${PLUGIN}" wp alpha option get blogname 2>/dev/null)" Alpha
+has "all the sites are running" "$("${PLUGIN}" status)" "3 site(s)"
+ok "nothing is behind afterwards" test -z "$("${PLUGIN}" outdated)"
+docker tag "${orig_id}" mariadb:11.4
+
+# ---------------------------------------------------------------------------
 # Removal: a site, then the whole application. Nothing is deleted, files are moved.
 # ---------------------------------------------------------------------------
 export REMOVED_DIR="${WORK}/removed"

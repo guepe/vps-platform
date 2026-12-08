@@ -76,6 +76,21 @@ out="$("${PLUGIN}" restore 2>&1)" || fail "restore failed: ${out}"
 has "restore starts CouchDB again" "${out}" "installed and ready"
 has "the sample record is back after the recovery" "$(curl_couch GET /vps_test/sample)" hello
 
+# Updates: the image is listed, and a newer image under the same name is picked up without losing data.
+has "the plugin lists its image" "$("${PLUGIN}" images)" "couchdb:3"
+"${PLUGIN}" outdated >/dev/null 2>&1 || fail "outdated must succeed when nothing is behind"
+ok "nothing is behind at first" test -z "$("${PLUGIN}" outdated)"
+orig_id="$(docker image inspect couchdb:3 --format '{{.Id}}')"
+printf 'FROM couchdb:3\nLABEL vps.test=update\n' | docker build -q -t couchdb:3 - >/dev/null
+new_id="$(docker image inspect couchdb:3 --format '{{.Id}}')"
+has "a newer image is reported as behind" "$("${PLUGIN}" outdated)" "couchdb:3 ${orig_id}"
+"${PLUGIN}" update >/dev/null 2>&1 || fail "update failed"
+cid="$(docker ps -q --filter label=com.docker.compose.project=vps-platform-couchdb)"
+has "CouchDB now runs the new image" "$(docker inspect "${cid}" --format '{{.Image}}')" "${new_id}"
+has "the data survived the update" "$(curl_couch GET /vps_test/sample)" hello
+ok "nothing is behind afterwards" test -z "$("${PLUGIN}" outdated)"
+docker tag "${orig_id}" couchdb:3
+
 # Removal: the container goes, the data and settings are moved, nothing is deleted.
 export REMOVED_DIR="${WORK}/removed"
 mkdir -p "${REMOVED_DIR}"
