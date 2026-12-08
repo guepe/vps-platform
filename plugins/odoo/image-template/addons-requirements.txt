@@ -1,0 +1,2 @@
+# Python packages your addons need, one per line, pinned like: requests==2.31.0
+# Anything in an addon's __manifest__.py under external_dependencies belongs here.

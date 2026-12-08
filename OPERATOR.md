@@ -160,6 +160,21 @@ vps-platform plugin install odoo        # adds the folder to addons_path and res
 
 Every folder under `addons/` that holds modules is added to `addons_path` automatically (hidden folders such as `.git`, folders with no module and names with spaces are left out, and the skipped ones are reported). A module placed directly in `addons/` works too. After a `git pull` that adds modules to a repository already listed, restart Odoo; after a new clone, run `plugin install odoo` again. Then, in Odoo with developer mode on, use "Update Apps List". A module that needs a Python package (for example `openai`) needs it in the **image**: add it to the requirements file the image is built from, and build the image again; cloning does not install packages. Whatever is in `addons/` is part of the nightly backup, including the `.git` folders (so their remote addresses).
 
+**A custom Odoo image.** If your addons need Python packages (`openai`, `lxml`...), build an image of your own. Its recipe lives in `apps/odoo/image/` (a `Dockerfile` and `addons-requirements.txt`), so it is part of the backup:
+
+```bash
+vps-platform plugin run odoo image-init       # creates apps/odoo/image/ from a template
+# edit apps/odoo/image/addons-requirements.txt (the packages your addons need)
+vps-platform plugin install odoo              # builds the image, then restarts Odoo with it
+vps-platform plugin run odoo image-pins       # prints the lines that make a rebuild repeatable
+```
+
+The platform builds the image when it is missing on the server or when the folder changed, and names it after the content (`odoo-local:3f9a1c2d4e5b`): change a package, and the name and the build change; leave it alone, and nothing is rebuilt. Odoo's data is untouched by an image change. When the folder has a `Dockerfile`, it replaces the `ODOO_IMAGE` setting.
+
+**Repeatable builds.** A rebuild on a new server downloads the base image and the packages again, so unpinned versions may differ from the first build. The platform warns about it; `image-pins` prints the base image digest to put after `FROM` and the installed version of each package to pin with `==`. The inventory of each backup records the image name, the recipe and its base, and the version of every addon module (`backup inventory odoo`).
+
+**Recovery.** `vps-platform restore` puts the recipe folder back, builds the same image and starts Odoo with it. A server with no internet access cannot build: the base image and the packages must be reachable. The restore check refuses a backup that ran a built image but lost its recipe.
+
 The filestore is in `apps/odoo/filestore`. PostgreSQL has no published port and keeps its data in a Docker volume.
 
 **Backup.** PostgreSQL's live files are never copied. Before each backup the plugin writes one consistent dump per database (`apps/odoo/dumps/DATABASE.dump`), then the platform saves the dumps, the filestore, the addons, the settings and `inventory.txt` (databases, host, Odoo and PostgreSQL versions, addon commits). If a dump fails, Odoo is not saved that night and `backup run` reports it. `backup inventory odoo` shows the inventory of the latest snapshot, read from the repository. The restore test loads each dump into a throwaway PostgreSQL with no network and reports the users, partners, installed modules and company it read back.

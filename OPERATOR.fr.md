@@ -160,6 +160,21 @@ vps-platform plugin install odoo        # ajoute le dossier à addons_path et re
 
 Chaque dossier de `addons/` qui contient des modules est ajouté automatiquement à `addons_path` (les dossiers cachés comme `.git`, les dossiers sans module et les noms avec espaces sont écartés, et ceux qui sont ignorés sont signalés). Un module placé directement dans `addons/` fonctionne aussi. Après un `git pull` qui ajoute des modules à un dépôt déjà listé, redémarrez Odoo ; après un nouveau clone, relancez `plugin install odoo`. Puis, dans Odoo en mode développeur, utilisez « Mettre à jour la liste des applications ». Un module qui a besoin d’un paquet Python (par exemple `openai`) l’exige dans l’**image** : ajoutez-le au fichier de dépendances dont l’image est construite, et reconstruisez l’image ; cloner n’installe aucun paquet. Tout ce qui est dans `addons/` fait partie de la sauvegarde nocturne, y compris les dossiers `.git` (donc leurs adresses de dépôt distantes).
 
+**Une image Odoo personnalisée.** Si vos addons ont besoin de paquets Python (`openai`, `lxml`...), construisez votre propre image. Sa recette vit dans `apps/odoo/image/` (un `Dockerfile` et `addons-requirements.txt`) : elle fait donc partie de la sauvegarde :
+
+```bash
+vps-platform plugin run odoo image-init       # crée apps/odoo/image/ à partir d’un modèle
+# modifiez apps/odoo/image/addons-requirements.txt (les paquets dont vos addons ont besoin)
+vps-platform plugin install odoo              # construit l’image, puis redémarre Odoo avec elle
+vps-platform plugin run odoo image-pins       # affiche les lignes qui rendent une reconstruction répétable
+```
+
+La plateforme construit l’image quand elle manque sur le serveur ou quand le dossier a changé, et la nomme d’après son contenu (`odoo-local:3f9a1c2d4e5b`) : changez un paquet, le nom et la construction changent ; ne touchez à rien, rien n’est reconstruit. Les données d’Odoo ne sont pas touchées par un changement d’image. Quand le dossier contient un `Dockerfile`, il remplace le réglage `ODOO_IMAGE`.
+
+**Constructions répétables.** Une reconstruction sur un nouveau serveur retélécharge l’image de base et les paquets : des versions non fixées peuvent différer de la première construction. La plateforme vous en avertit ; `image-pins` affiche l’empreinte de l’image de base à mettre après `FROM` et la version installée de chaque paquet à fixer avec `==`. L’inventaire de chaque sauvegarde note le nom de l’image, la recette et sa base, et la version de chaque module d’addon (`backup inventory odoo`).
+
+**Reprise.** `vps-platform restore` remet le dossier de la recette, construit la même image et démarre Odoo avec elle. Un serveur sans accès à Internet ne peut pas construire : l’image de base et les paquets doivent être joignables. Le contrôle de restauration refuse une sauvegarde qui faisait tourner une image construite mais dont la recette a disparu.
+
 Le filestore est dans `apps/odoo/filestore`. PostgreSQL n’a aucun port publié et garde ses données dans un volume Docker.
 
 **Sauvegarde.** Les fichiers vivants de PostgreSQL ne sont jamais copiés. Avant chaque sauvegarde, le plugin écrit un dump cohérent par base (`apps/odoo/dumps/BASE.dump`), puis la plateforme enregistre les dumps, le filestore, les addons, les réglages et `inventory.txt` (bases, hôte, versions d’Odoo et de PostgreSQL, commits des addons). Si un dump échoue, Odoo n’est pas sauvegardé cette nuit-là et `backup run` le signale. `backup inventory odoo` affiche l’inventaire de l’instantané le plus récent, lu depuis le dépôt. Le test de restauration charge chaque dump dans un PostgreSQL jetable sans réseau et indique les utilisateurs, partenaires, modules installés et la société relus.

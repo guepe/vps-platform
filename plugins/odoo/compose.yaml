@@ -28,7 +28,7 @@ services:
       database: {}
 
   odoo:
-    image: ${ODOO_IMAGE:?}
+    image: ${ODOO_RUN_IMAGE:?}
     restart: unless-stopped
     user: "${ODOO_UID:?}:${ODOO_GID:?}"
     depends_on:

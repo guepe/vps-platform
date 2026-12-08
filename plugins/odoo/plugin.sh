@@ -17,10 +17,77 @@ SETTINGS="${APP_DIR}/settings.env"
 KEYS="POSTGRES_IMAGE ODOO_IMAGE ODOO_ADDRESS ODOO_LIST_DB ODOO_MASTER_PASSWORD ODOO_HOST"
 PROJECT="vps-platform-odoo"
 
+IMAGE_DIR="${APP_DIR}/image"
+
+# image_hash: a fingerprint of everything in the image recipe folder (names and contents).
+image_hash() {
+    python3 -I - "${IMAGE_DIR}" <<'PY'
+import hashlib, os, sys
+root = sys.argv[1]
+h = hashlib.sha256()
+for dirpath, dirs, files in os.walk(root):
+    dirs.sort()
+    for name in sorted(files):
+        path = os.path.join(dirpath, name)
+        h.update(os.path.relpath(path, root).encode() + b"\0")
+        h.update(open(path, "rb").read() + b"\0")
+print(h.hexdigest()[:12])
+PY
+}
+
+# The image Odoo runs: one built from apps/odoo/image/ and named by its content when that
+# folder holds a Dockerfile, otherwise the ODOO_IMAGE setting (default odoo:19.0).
+resolve_run_image() {
+    if [[ -f "${IMAGE_DIR}/Dockerfile" ]]; then
+        ODOO_RUN_IMAGE="odoo-local:$(image_hash)"
+    else
+        ODOO_RUN_IMAGE="${ODOO_IMAGE:-odoo:19.0}"
+    fi
+}
+
 odoo_env() {
+    resolve_run_image
     export ODOO_UID ODOO_GID ODOO_APP_DIR="${APP_DIR}" ODOO_PROXY_NETWORK="${PROXY_NETWORK}" \
-        POSTGRES_IMAGE ODOO_IMAGE ODOO_ADDRESS
+        POSTGRES_IMAGE ODOO_RUN_IMAGE ODOO_ADDRESS
     ODOO_UID="$(id -u)" ODOO_GID="$(id -g)"
+}
+
+# warn_image_pins: say, without blocking, what makes a rebuild differ from the first build.
+warn_image_pins() {
+    local from line n=0 file
+    from="$(grep -m1 -iE '^FROM ' "${IMAGE_DIR}/Dockerfile" || true)"
+    if [[ "${from}" != *@sha256:* ]]; then
+        log "odoo: warning: the base image is not pinned by digest (${from:-no FROM line}): a rebuild may not give the same image. See: vps-platform plugin run odoo image-pins"
+    fi
+    for file in "${IMAGE_DIR}/addons-requirements.txt" "${IMAGE_DIR}/requirements.txt"; do
+        [[ -f "${file}" ]] || continue
+        while IFS= read -r line; do
+            line="${line%%#*}"
+            [[ "${line}" =~ [^[:space:]] ]] || continue
+            [[ "${line}" != -* && "${line}" != *"=="* ]] && n=$((n + 1))
+        done <"${file}"
+    done
+    if [[ "${n}" -gt 0 ]]; then
+        log "odoo: warning: ${n} Python package(s) in the image recipe are not pinned with ==: a rebuild may install other versions."
+    fi
+}
+
+# ensure_image: build the image from the recipe folder when it is missing here.
+ensure_image() {
+    [[ -f "${IMAGE_DIR}/Dockerfile" ]] || return 0
+    resolve_run_image
+    if docker image inspect "${ODOO_RUN_IMAGE}" >/dev/null 2>&1; then
+        log "odoo: image ${ODOO_RUN_IMAGE} is already built."
+        return 0
+    fi
+    warn_image_pins
+    log "odoo: building image ${ODOO_RUN_IMAGE} from ${IMAGE_DIR}..."
+    local out
+    if ! out="$(docker build -t "${ODOO_RUN_IMAGE}" "${IMAGE_DIR}" 2>&1 </dev/null)"; then
+        printf '%s\n' "${out}" | tail -n 15 >&2
+        die "odoo: the image build failed (see the last lines above). It needs access to the internet for the base image and the Python packages."
+    fi
+    log "odoo: image ${ODOO_RUN_IMAGE} built."
 }
 compose() { odoo_env; docker compose --project-name "${PROJECT}" -f "${PLUGIN_DIR}/compose.yaml" "$@"; }
 service_cid() { compose ps -q "$1" 2>/dev/null; }
@@ -100,6 +167,7 @@ case "${1:-}" in
         if [[ -f "${APP_DIR}/odoo.conf" ]] && cmp -s "${APP_DIR}/odoo.conf.tmp" "${APP_DIR}/odoo.conf"; then conf_changed=0; fi
         mv "${APP_DIR}/odoo.conf.tmp" "${APP_DIR}/odoo.conf"
         odoo_env
+        ensure_image
         compose_check_ports "${PLUGIN_DIR}/compose.yaml"
         compose up -d --wait postgres >/dev/null
         if [[ "${restoring}" -eq 1 ]]; then
@@ -151,9 +219,56 @@ case "${1:-}" in
         log "  databases:      ${dbs} (create one in the browser if there is none)"
         log "  master password: in ${SETTINGS}"
         ;;
+    image-init)
+        # Start an image recipe in apps/odoo/image/ (Dockerfile and addons-requirements.txt).
+        [[ ! -f "${IMAGE_DIR}/Dockerfile" ]] || die "odoo: ${IMAGE_DIR}/Dockerfile already exists."
+        mkdir -p "${IMAGE_DIR}"
+        cp "${PLUGIN_DIR}/image-template/Dockerfile" "${PLUGIN_DIR}/image-template/addons-requirements.txt" "${IMAGE_DIR}/"
+        log "odoo: image recipe created in ${IMAGE_DIR}. Edit it, then run: vps-platform plugin install odoo"
+        ;;
+    image-pins)
+        # Suggest the lines that make a rebuild repeatable: the base image digest and the package versions.
+        [[ -f "${IMAGE_DIR}/Dockerfile" ]] || die "odoo: no image recipe: run 'vps-platform plugin run odoo image-init' first."
+        base="$(grep -m1 -iE '^FROM ' "${IMAGE_DIR}/Dockerfile" | awk '{print $2}')"
+        base="${base%%@*}"
+        digest="$(docker image inspect "${base}" --format '{{index .RepoDigests 0}}' 2>/dev/null </dev/null || true)"
+        if [[ -n "${digest}" ]]; then
+            log "Base image, in the Dockerfile:"
+            log "  FROM ${digest}"
+        else
+            log "The base image ${base} is not on this server: pull it first (docker pull ${base}), then run this again."
+        fi
+        resolve_run_image
+        if docker image inspect "${ODOO_RUN_IMAGE}" >/dev/null 2>&1; then
+            log "Python packages, in addons-requirements.txt (versions installed in ${ODOO_RUN_IMAGE}):"
+            docker run --rm --entrypoint pip3 "${ODOO_RUN_IMAGE}" freeze </dev/null 2>/dev/null |
+                python3 -I -c '
+import re, sys
+want = set()
+for f in sys.argv[1:]:
+    try:
+        lines = open(f).read().splitlines()
+    except OSError:
+        continue
+    for l in lines:
+        l = l.split("#")[0].strip()
+        m = re.match(r"[A-Za-z0-9_.-]+", l)
+        if m and not l.startswith("-"):
+            want.add(re.sub(r"[-_.]+", "-", m.group(0)).lower())
+for l in sys.stdin:
+    name = re.split(r"==|@", l.strip())[0]
+    if re.sub(r"[-_.]+", "-", name).lower() in want:
+        print("  " + l.strip())
+' "${IMAGE_DIR}/addons-requirements.txt" "${IMAGE_DIR}/requirements.txt"
+        else
+            log "Build the image first (plugin install odoo) to see the installed package versions."
+        fi
+        ;;
     backup-paths)
         printf '%s\n' "${SETTINGS}" "${APP_DIR}/db_password" "${APP_DIR}/odoo.conf" "${APP_DIR}/addons" \
             "${APP_DIR}/filestore" "${APP_DIR}/dumps" "${APP_DIR}/inventory.txt"
+        # The image recipe, when there is one: a recovery builds the same image from it.
+        [[ ! -f "${IMAGE_DIR}/Dockerfile" ]] || printf '%s\n' "${IMAGE_DIR}"
         ;;
     prepare-backup)
         # One consistent dump per database (custom format), written before the filestore is copied.
@@ -164,6 +279,7 @@ case "${1:-}" in
         inv="$(mktemp "${APP_DIR}/inventory.XXXXXX")"
         pgver="$(pg psql -U odoo -d postgres -AtX -c 'SHOW server_version' </dev/null)"
         odver="$(docker exec "$(service_cid odoo)" odoo --version 2>/dev/null | tr -d '\r' || true)"
+        resolve_run_image
         printf '# database, public host, Odoo, PostgreSQL, image\n' >"${inv}"
         rm -f "${APP_DIR}"/dumps/*.dump
         while IFS= read -r db; do
@@ -171,8 +287,26 @@ case "${1:-}" in
             (umask 077 && pg pg_dump -U odoo --format=custom "${db}" </dev/null >"${APP_DIR}/dumps/${db}.dump.tmp")
             [[ -s "${APP_DIR}/dumps/${db}.dump.tmp" ]] || die "the dump of ${db} is empty."
             mv "${APP_DIR}/dumps/${db}.dump.tmp" "${APP_DIR}/dumps/${db}.dump"
-            printf 'database=%s host=%s odoo=%s postgres=%s image=%s\n' "${db}" "${ODOO_HOST:--}" "${odver:-unknown}" "${pgver}" "${ODOO_IMAGE}" >>"${inv}"
+            printf 'database=%s host=%s odoo=%s postgres=%s image=%s\n' "${db}" "${ODOO_HOST:--}" "${odver:-unknown}" "${pgver}" "${ODOO_RUN_IMAGE}" >>"${inv}"
         done < <(list_databases)
+        if [[ -f "${IMAGE_DIR}/Dockerfile" ]]; then
+            printf 'recipe=%s base=%s\n' "${ODOO_RUN_IMAGE}" "$(grep -m1 -iE '^FROM ' "${IMAGE_DIR}/Dockerfile" | awk '{print $2}')" >>"${inv}"
+        fi
+        # The version of every module found in the addons folders (the .git folders are not needed for this).
+        python3 -I - "${APP_DIR}/addons" >>"${inv}" <<'PY'
+import ast, os, sys
+root = sys.argv[1]
+for dirpath, dirs, files in os.walk(root):
+    depth = os.path.relpath(dirpath, root).count(os.sep) if dirpath != root else -1
+    dirs[:] = sorted(d for d in dirs if not d.startswith(".") and depth < 1)
+    if "__manifest__.py" in files and dirpath != root:
+        try:
+            version = ast.literal_eval(open(os.path.join(dirpath, "__manifest__.py")).read()).get("version", "unknown")
+        except Exception:
+            version = "unknown"
+        rel = os.path.relpath(dirpath, root)
+        print("module=%s version=%s in=%s" % (os.path.basename(dirpath), version, os.path.dirname(rel) or "."))
+PY
         for a in "${APP_DIR}"/addons/*/; do
             [[ -d "${a}.git" ]] || continue
             printf 'addon=%s commit=%s\n' "$(basename "${a}")" "$(git -C "${a}" rev-parse HEAD 2>/dev/null || echo unknown)" >>"${inv}"
@@ -187,6 +321,9 @@ case "${1:-}" in
         POSTGRES_IMAGE="postgres:16"
         settings_load "${rdir}/settings.env" "${KEYS}"
         [[ -d "${rdir}/filestore" ]] || die "odoo: the restored filestore directory is missing."
+        if grep -q '^database=.* image=odoo-local:' "${rdir}/inventory.txt" && [[ ! -f "${rdir}/image/Dockerfile" ]]; then
+            die "odoo: the instance ran an image built from a recipe, but the recipe is missing from the backup."
+        fi
         name="${RESTORE_PROJECT}-postgres"
         trap 'docker rm -f "${name}" >/dev/null 2>&1 || true' EXIT
         docker rm -f "${name}" >/dev/null 2>&1 || true

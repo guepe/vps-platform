@@ -7,6 +7,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pass() { printf 'PASS  %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*" >&2; exit 1; }
 has() { if [[ "$2" == *"$3"* ]]; then pass "$1"; else fail "$1 (got: $2)"; fi; }
+# ok NAME COMMAND...: pass when the command succeeds
+ok() { local n="$1"; shift; if "$@"; then pass "${n}"; else fail "${n}"; fi; }
 lacks() { if [[ "$2" == *"$3"* ]]; then fail "$1"; else pass "$1"; fi; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vps-odoo.XXXXXX")"
@@ -26,6 +28,7 @@ cleanup() {
     docker volume rm vps-platform-odoo_pgdata >/dev/null 2>&1 || true
     docker rm -f "${RESTORE_PROJECT}-postgres" >/dev/null 2>&1 || true
     docker network rm "${PROXY_NETWORK}" >/dev/null 2>&1 || true
+    docker images --format '{{.Repository}}:{{.Tag}}' | grep '^odoo-local:' | xargs docker rmi -f >/dev/null 2>&1 || true
     rm -rf "${WORK}"
 }
 trap cleanup EXIT
@@ -102,6 +105,53 @@ rm -rf "${APP_DIR}/addons/repo_one" "${APP_DIR}/addons/repo_two" "${APP_DIR}/add
 "${PLUGIN}" install >/dev/null 2>&1
 has "removing them puts addons_path back" "$(grep '^addons_path' "${APP_DIR}/odoo.conf")" "addons_path = /mnt/extra-addons"
 
+# Image recipe: built by the platform, named by its content, kept in the backup.
+IMG="${APP_DIR}/image"
+cur_image() { docker inspect "$(docker ps -q --filter label=com.docker.compose.project=vps-platform-odoo --filter label=com.docker.compose.service=odoo)" --format '{{.Config.Image}}'; }
+has "without a recipe Odoo runs the plain image" "$(cur_image)" "odoo:19.0"
+out="$("${PLUGIN}" image-init 2>&1)"
+has "image-init creates a recipe" "${out}" "image recipe created"
+ok "with a Dockerfile" test -f "${IMG}/Dockerfile"
+ok "and a requirements file" test -f "${IMG}/addons-requirements.txt"
+out="$("${PLUGIN}" image-init 2>&1 || true)"
+has "image-init does not overwrite an existing recipe" "${out}" "already exists"
+# A small recipe for the rehearsal: the base image is already here, no download needed.
+printf 'FROM odoo:19.0\nUSER root\nRUN echo recipe-one > /etc/vps-recipe\nUSER odoo\n' >"${IMG}/Dockerfile"
+out="$("${PLUGIN}" install 2>&1)" || fail "install with a recipe failed: ${out}"
+has "the image is built from the recipe" "${out}" "building image odoo-local:"
+has "an unpinned base image is reported" "${out}" "not pinned by digest"
+img1="$(cur_image)"
+has "Odoo runs the built image, named by its content" "${img1}" "odoo-local:"
+has "the recipe is inside the running container" "$(docker exec "$(docker ps -q --filter label=com.docker.compose.service=odoo --filter label=com.docker.compose.project=vps-platform-odoo)" cat /etc/vps-recipe)" "recipe-one"
+out="$("${PLUGIN}" install 2>&1)" || fail "second install failed: ${out}"
+has "an unchanged recipe is not built again" "${out}" "already built"
+has "and the image is the same" "$(cur_image)" "${img1}"
+printf 'FROM odoo:19.0\nUSER root\nRUN echo recipe-two > /etc/vps-recipe\nUSER odoo\n' >"${IMG}/Dockerfile"
+out="$("${PLUGIN}" install 2>&1)" || fail "install after a change failed: ${out}"
+has "a changed recipe is built again" "${out}" "building image odoo-local:"
+img2="$(cur_image)"
+if [[ "${img2}" != "${img1}" ]]; then pass "under a new name"; else fail "the name did not change"; fi
+has "and Odoo runs the new recipe" "$(docker exec "$(docker ps -q --filter label=com.docker.compose.service=odoo --filter label=com.docker.compose.project=vps-platform-odoo)" cat /etc/vps-recipe)" "recipe-two"
+has "the database is still there after the image change" "$(psql_live "${DB}" "SELECT name FROM res_partner WHERE name='Persist Test'")" "Persist Test"
+out="$("${PLUGIN}" image-pins 2>&1)"
+has "image-pins suggests the base image digest" "${out}" "@sha256:"
+printf 'requests\n# a comment\nlxml==5.0\n' >"${IMG}/addons-requirements.txt"
+out="$("${PLUGIN}" install 2>&1 || true)"
+has "a package without a pinned version is reported" "${out}" "1 Python package(s)"
+printf '# no packages\n' >"${IMG}/addons-requirements.txt"
+"${PLUGIN}" install >/dev/null 2>&1
+img2="$(cur_image)"   # the recipe changed again: this is the image to expect from here on
+mkmod "${APP_DIR}/addons/repo_inv/mod_inv"
+printf '{"name": "mod_inv", "version": "19.0.2.3.4", "depends": ["base"], "installable": True}\n' >"${APP_DIR}/addons/repo_inv/mod_inv/__manifest__.py"
+"${PLUGIN}" install >/dev/null 2>&1
+"${PLUGIN}" prepare-backup
+inv="$(cat "${APP_DIR}/inventory.txt")"
+has "the inventory names the image Odoo runs" "${inv}" "image=${img2}"
+has "the inventory records the recipe and its base" "${inv}" "recipe=${img2} base=odoo:19.0"
+has "the inventory records each module version" "${inv}" "module=mod_inv version=19.0.2.3.4 in=repo_inv"
+has "the recipe folder is backed up" "$("${PLUGIN}" backup-paths)" "${IMG}"
+rm -rf "${APP_DIR}/addons/repo_inv"
+
 # Backup and restore.
 "${PLUGIN}" prepare-backup
 has "inventory names the database" "$(cat "${APP_DIR}/inventory.txt")" "database=${DB}"
@@ -116,6 +166,9 @@ live_partners="$(psql_live "${DB}" 'SELECT count(*) FROM res_partner')"
 out="$("${PLUGIN}" verify-restore)"
 has "the restored database answers with the same records" "${out}" "${live_partners} partner(s)"
 has "the restored database has its users and company" "${out}" "user(s)"
+mv "${RESTORED_APP_DIR}/image" "${WORK}/image-away"
+if "${PLUGIN}" verify-restore >/dev/null 2>&1; then fail "a backup without the image recipe was accepted"; else pass "a backup that lost the image recipe is refused"; fi
+mv "${WORK}/image-away" "${RESTORED_APP_DIR}/image"
 rm "${RESTORED_APP_DIR}/dumps/${DB}.dump"
 if "${PLUGIN}" verify-restore >/dev/null 2>&1; then fail "a restore with a missing dump was accepted"; else pass "a missing dump is refused"; fi
 
@@ -123,7 +176,10 @@ if "${PLUGIN}" verify-restore >/dev/null 2>&1; then fail "a restore with a missi
 docker ps -aq --filter label=com.docker.compose.project=vps-platform-odoo | xargs docker rm -f >/dev/null
 docker volume rm vps-platform-odoo_pgdata >/dev/null
 export RESTORED_APP_DIR="${APP_DIR}"
+docker rmi -f "${img2}" >/dev/null
 out="$("${PLUGIN}" restore 2>&1)" || fail "restore failed: ${out}"
+has "restore builds the image again from the restored recipe" "${out}" "building image ${img2}"
+has "under the same name" "$(cur_image)" "${img2}"
 has "restore loads the database from its dump" "${out}" "database ${DB} restored from its dump"
 has "the recovered instance accepts the old login" "$(login)" '"uid": 2'
 has "the record is back after the recovery" "$(psql_live "${DB}" "SELECT name FROM res_partner WHERE name='Persist Test'")" "Persist Test"

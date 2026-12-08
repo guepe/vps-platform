@@ -8,6 +8,7 @@ VPS Platform draws on earlier work. This register records, piece by piece, what 
 
 | Piece here | Origin | Review | Changes |
 | --- | --- | --- | --- |
+| `plugins/odoo/image-template/Dockerfile` (the Odoo image recipe) | [`Dockerfile`](https://github.com/guepe/odoo-vps/blob/8ac72c08e6e5593063961c5829ae81de69556595/Dockerfile) and `addons-requirements.txt` at `8ac72c0` | 2026-12-08. Kept: the base image, the two-step `pip install` that avoids replacing Debian-managed `typing_extensions` and `idna`, and the return to the `odoo` user. | The `ARG` for the version is removed (the base is written out so it can be pinned by digest); the requirements file ships as an empty template; the folder lives in `apps/odoo/image/` and is backed up; the platform builds it and names the image after its content. |
 | `init_ensure_docker` in `lib/init.sh` (official Docker apt repository, Compose plugin) | [`legacy/scripts/bootstrap.sh`](https://github.com/guepe/odoo-vps/blob/8ac72c08e6e5593063961c5829ae81de69556595/legacy/scripts/bootstrap.sh) at `8ac72c0` | 2026-12-07. Kept: the apt repository setup and the `docker` group. Defects found: it copies `/root/.ssh/authorized_keys` over the operator's file, runs a full `apt upgrade` unasked, configures UFW and Fail2ban (outside the first milestone), and only checks that `docker` exists, not Compose. | Adds one explicit key only when it is missing and never overwrites; no upgrade; no firewall (planned as the optional access epic); installs when Compose is missing; apt runs non-interactively. |
 
 ## Ideas only, no code copied
