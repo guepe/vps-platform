@@ -27,7 +27,7 @@ Usage: vps-platform backup <command>
   inventory NAME           Show what the latest snapshot of an application holds (read from the repository)
   status                   Show the last backup, the last restore test and the latest snapshots
   schedule --user NAME [--time HH:MM]
-                           Install a daily systemd timer (run with sudo; default 03:00)
+                           Install a daily backup timer and a monthly restore-test timer (run with sudo; default 03:00)
 USAGE
 }
 
@@ -350,9 +350,35 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 UNIT
+    # A restore test each month: it keeps "the last restore test" fresh and proves the backups still restore.
+    local rt=/etc/systemd/system/vps-platform-restore-test
+    cat >"${rt}.service" <<UNIT
+[Unit]
+Description=VPS Platform restore test
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=${user}
+Environment=VPS_PLATFORM_DIR=${PLATFORM_DIR}
+ExecStart=${ROOT}/bin/vps-platform backup restore-test
+UNIT
+    cat >"${rt}.timer" <<UNIT
+[Unit]
+Description=Monthly VPS Platform restore test
+
+[Timer]
+OnCalendar=*-*-01 04:30:00
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
     systemctl daemon-reload
-    systemctl enable --now vps-platform-backup.timer
-    log "Daily backup scheduled at ${at} as '${user}'."
+    systemctl enable --now vps-platform-backup.timer vps-platform-restore-test.timer
+    log "Daily backup scheduled at ${at} and a restore test on the 1st of each month, as '${user}'."
 }
 
 cmd_backup() {

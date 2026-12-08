@@ -11,10 +11,11 @@
 . "${ROOT}/lib/plugins.sh"
 # shellcheck source=lib/caddy.sh
 . "${ROOT}/lib/caddy.sh"
+# shellcheck source=lib/backup.sh
+. "${ROOT}/lib/backup.sh"
 
 MONITOR_DIR="${PLATFORM_DIR}/monitor"
 MONITOR_KEYS="MONITOR_DISK_THRESHOLD MONITOR_RAM_THRESHOLD MONITOR_LOAD_FACTOR MONITOR_HTTP_TIMEOUT MONITOR_BACKUP_MAX_AGE_HOURS MONITOR_RESTORE_MAX_AGE_DAYS MONITOR_DAILY_REPORT MONITOR_TIMEZONE TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID"
-MONITOR_STATE_KEYS="BACKUP_LAST_RUN BACKUP_LAST_RESULT BACKUP_LAST_OK RESTORE_LAST_RUN RESTORE_LAST_RESULT RESTORE_LAST_OK"
 
 monitor_usage() {
     cat <<USAGE
@@ -165,7 +166,8 @@ monitor_check_apps() {
         rc=0
         out="$(plugin_run "${name}" status 2>&1 </dev/null)" || rc=$?
         if [[ "${rc}" -eq 0 ]]; then
-            check_ok "${name}: $(printf '%s\n' "${out}" | head -n 1)"
+            last="$(printf '%s\n' "${out}" | head -n 1)"
+            check_ok "${name}: ${last#"${name}: "}"
         else
             last="$(printf '%s\n' "${out}" | awk 'NF' | tail -n 1 | sed 's/^Error: //')"
             check_problem "app:${name}" "${name} is not healthy: ${last:-no answer from its status}"
@@ -206,8 +208,8 @@ monitor_check_backups() {
         check_problem backup:none "backups are not set up: ${apps} application(s) are not saved"
         return 0
     fi
-    for key in ${MONITOR_STATE_KEYS}; do printf -v "${key}" '%s' ""; done
-    settings_load "${PLATFORM_DIR}/backup/state.env" "${MONITOR_STATE_KEYS}"
+    for key in ${BACKUP_STATE_KEYS}; do printf -v "${key}" '%s' ""; done
+    settings_load "${PLATFORM_DIR}/backup/state.env" "${BACKUP_STATE_KEYS}"
     now="$(date -u +%s)"
     if [[ -z "${BACKUP_LAST_RUN}" ]]; then
         check_problem backup:never "no backup has run yet"
