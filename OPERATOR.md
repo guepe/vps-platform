@@ -69,7 +69,7 @@ The test fetches the latest snapshot of each application **from the repository**
 
 ### Retention: how many backups are kept
 
-Without a policy the repository would grow forever. After **every full backup that succeeded**, the platform forgets the old snapshots and prunes the repository, as `odoo-vps` did: for **each application**, it keeps the newest snapshot of each of the last **7 days**, **4 weeks** and **12 months**. Nothing is pruned after a failed backup, after a partial one (`backup run --app`), or while a backup is running. The newest snapshot of every application is always kept, and so are the removal markers that `vps-platform remove` leaves.
+Without a policy the repository would grow forever. After **every full backup that succeeded**, the platform forgets the old snapshots and prunes the repository, as `odoo-vps` did: for **each application**, it keeps the newest snapshot of each of the last **7 days**, **4 weeks** and **12 months**. Nothing is pruned after a failed backup, after a partial one (`backup run --app`), or while a backup is running. Before pruning, locks left by a crashed backup (stale for more than 30 minutes) are removed; the lock of a backup that is really running is left alone. The newest snapshot of every application is always kept, and so are the removal markers that `vps-platform remove` leaves.
 
 To change the numbers, add them to `/opt/vps-platform/backup/backup.env` (the settings file, mode 0600):
 
@@ -283,7 +283,7 @@ vps-platform remove couchdb --confirm couchdb   # a whole application
 
 Without `--confirm` nothing changes: the platform describes what it would do and prints the exact command. With it, the platform first takes a **final backup** of the application (refused without one unless you add `--no-backup` and no backups are set up), then the plugin stops and deletes what runs (containers, the Odoo database volume, a WordPress site's database and user) and unpublishes the routes. **Files are moved, not deleted**, to `removed/NAME-DATE/` in the platform directory: delete that folder yourself when you are sure.
 
-Removing a whole application also saves a small **marker** in the repository, so a later `vps-platform restore` does not bring it back: `restore --list` shows it as removed, and `restore --history NAME` lists its snapshots, any of which can still be restored with `restore --app NAME --snapshot ID`. Removing one WordPress site needs no marker: the next backup simply no longer contains it. The earlier snapshots of what you removed stay in the repository, because no retention policy prunes it yet: removing something here does not erase it from the backups.
+Removing a whole application also saves a small **marker** in the repository, so a later `vps-platform restore` does not bring it back: `restore --list` shows it as removed, and `restore --history NAME` lists its snapshots, any of which can still be restored with `restore --app NAME --snapshot ID`. Removing one WordPress site needs no marker: the next backup simply no longer contains it. The earlier snapshots of what you removed stay in the repository and are only cut down by the retention policy (see "Retention" in the backup section), which keeps the last few days of each application: removing something here does not erase it from the backups at once.
 
 ## Settings
 
