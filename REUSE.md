@@ -23,6 +23,8 @@ VPS Platform draws on earlier work. This register records, piece by piece, what 
 
 - **Monitor** (`scripts/platform-monitor.sh` at `b4e4e69`, read 2026-12-08): kept the ideas of alerting only on a change of state (a problem appears, then is resolved), a daily report whose absence shows the monitor stopped, thresholds with defaults, and sending the Telegram token through a curl configuration on standard input. Written again from scratch: applications are checked through their own `plugin status` instead of hard-coded service lists, routes come from the Caddy route files, backup freshness is read from the platform's own state file instead of log parsing, and the nightly timer is checked. Not taken: the strict log-line validators (the state file is written by this project), and the image-presence checks (the platform never pre-pulls images).
 
+- **Addons folders** (`legacy/README.fr.md` in `odoo-vps`, read 2026-12-08, after the code was written): `odoo-vps` already documented the same idea, a wildcard `addons_path` so that each repository cloned under `addons/` is picked up without editing the configuration. The plugin writes the list itself from the folders that really hold modules, and leaves out hidden, empty and oddly named folders instead of relying on a wildcard and a log warning.
+
 ## Not reviewed yet
 
 Review each of these on its own before bringing it over: `scripts/check-platform.sh`, `platform/caddy/Caddyfile.example` (the Caddy configuration here is generated on demand instead), and `platform/REPRISE.md` (recovery of an existing installation stays in `odoo-vps`).

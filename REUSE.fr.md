@@ -23,6 +23,8 @@ VPS Platform s’appuie sur des travaux antérieurs. Ce registre consigne, morce
 
 - **Surveillance** (`scripts/platform-monitor.sh` à `b4e4e69`, lu le 2026-12-08) : retenu les idées d’alerter seulement à un changement d’état (un problème apparaît, puis est résolu), d’un compte rendu quotidien dont l’absence montre que la surveillance s’est arrêtée, de seuils avec valeurs par défaut, et d’envoyer le jeton Telegram par une configuration curl sur l’entrée standard. Réécrit à neuf : les applications sont contrôlées par leur propre `plugin status` plutôt que par des listes de services figées, les routes viennent des fichiers de routes de Caddy, la fraîcheur des sauvegardes est lue dans le fichier d’état de la plateforme plutôt que par analyse de journaux, et le minuteur nocturne est contrôlé. Non repris : les validateurs stricts de lignes de journal (le fichier d’état est écrit par ce projet) et les contrôles de présence d’images (la plateforme ne pré-télécharge jamais d’image).
 
+- **Dossiers d’addons** (`legacy/README.fr.md` dans `odoo-vps`, lu le 2026-12-08, après l’écriture du code) : `odoo-vps` avait déjà documenté la même idée, un `addons_path` à joker pour que chaque dépôt cloné sous `addons/` soit pris en compte sans modifier la configuration. Le plugin écrit lui-même la liste à partir des dossiers qui contiennent réellement des modules, et écarte les dossiers cachés, vides ou aux noms douteux au lieu de compter sur un joker et un avertissement dans les journaux.
+
 ## Pas encore relus
 
 Relire chacun séparément avant de le reprendre : `scripts/check-platform.sh`, `platform/caddy/Caddyfile.example` (la configuration Caddy est ici générée à la demande), et `platform/REPRISE.md` (la reprise d’une installation existante reste dans `odoo-vps`).
