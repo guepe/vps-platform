@@ -95,8 +95,18 @@ Le script d’installation ne fait que télécharger la plateforme et lier la co
       Une application sans instantané fait échouer le test de restauration. Un export de base en échec arrête la sauvegarde de cette application : un ancien export ne passe jamais pour l’actuel. La dernière réussite et le dernier test de restauration sont rapportés séparément.
     </td>
     <td width="50%" valign="top">
+      <b>Des alertes sans bruit</b><br>
+      La surveillance contrôle le serveur, chaque application, chaque route publique et la fraîcheur des sauvegardes et des tests de restauration. Elle ne parle que lorsque quelque chose change, et un compte rendu quotidien prouve qu’elle tourne.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
       <b>Simple et vérifié</b><br>
       Du Bash et des fichiers Compose lisibles. ShellCheck propre, idempotent, répété dans un conteneur vierge puis sur une vraie VM. Documentation en français et en anglais.
+    </td>
+    <td width="50%" valign="top">
+      <b>Un serveur perdu revient</b><br>
+      Installez la plateforme sur un nouveau VPS, donnez-lui les réglages du dépôt, et <code>restore</code> reconstruit chaque application depuis S3, en important chaque dump de base et en republiant les routes. Il n’écrase jamais de données existantes.
     </td>
   </tr>
 </table>
@@ -107,8 +117,9 @@ Le script d’installation ne fait que télécharger la plateforme et lier la co
 |---|---|
 | `init` | Prépare le VPS : compte opérateur, clé SSH, Docker, Restic, répertoires, réseau (sudo) |
 | `status` | Vérifie que la plateforme est prête |
-| `plugin list \| install NOM [ARGS] \| status NOM` | Ajoute ou inspecte une application |
+| `plugin list \| install NOM [ARGS] \| status NOM \| run NOM COMMANDE` | Ajoute, inspecte ou pilote une application (par exemple `run wordpress wp SITE plugin list`) |
 | `caddy publish \| unpublish \| status` | Gère les routes HTTPS publiques |
+| `monitor run \| status \| setup \| test \| schedule` | Contrôle tout, n’alerte qu’aux changements, compte rendu quotidien, Telegram facultatif |
 | `restore [--list] [--app NOM]` | Reconstruit les applications depuis le dépôt sur un nouveau serveur |
 | `backup setup \| run \| status \| inventory \| restore-test \| schedule` | Sauvegarde, inspecte et prouve les restaurations |
 
@@ -119,8 +130,8 @@ Le script d’installation ne fait que télécharger la plateforme et lier la co
 - [x] Plugins CouchDB, WordPress et Odoo
 - [x] Installation en une ligne
 - [x] Reprise d’un serveur entier depuis S3 sur un VPS de remplacement
-- [ ] Surveillance avec alertes aux changements d’état et compte rendu quotidien
-- [ ] WP-CLI pour les sites WordPress
+- [x] Surveillance avec alertes aux changements d’état et compte rendu quotidien
+- [x] WP-CLI pour les sites WordPress
 - [ ] Durcissement facultatif de l’accès (SSH, pare-feu, Tailscale)
 
 ## Documentation

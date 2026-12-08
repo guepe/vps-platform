@@ -17,13 +17,13 @@ ROOT="$(dirname "${VPS_PLATFORM_LIB}")"
 SETTINGS="${APP_DIR}/settings.env"
 SITES_DIR="${APP_DIR}/sites"
 DB_NETWORK="${WP_DB_NETWORK_NAME:-vps-platform-wordpress-db}"
-KEYS="MARIADB_IMAGE WORDPRESS_IMAGE"
+KEYS="MARIADB_IMAGE WORDPRESS_IMAGE WORDPRESS_CLI_IMAGE"
 SITE_KEYS="WP_HOST"
 
 wp_env() {
     export WP_UID WP_GID WP_APP_DIR="${APP_DIR}" WP_DB_NETWORK="${DB_NETWORK}" \
         WP_PROXY_NETWORK="${PROXY_NETWORK}" WP_PLUGIN_DIR="${PLUGIN_DIR}" \
-        MARIADB_IMAGE WORDPRESS_IMAGE
+        MARIADB_IMAGE WORDPRESS_IMAGE WORDPRESS_CLI_IMAGE
     WP_UID="$(id -u)" WP_GID="$(id -g)"
 }
 db_compose() { wp_env; docker compose --project-name vps-platform-wordpress-db -f "${PLUGIN_DIR}/mariadb.yaml" "$@"; }
@@ -46,8 +46,9 @@ valid_site() { [[ "$1" =~ ^[a-z][a-z0-9-]{0,30}$ ]]; }
 valid_host() { [[ "$1" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; }
 
 load_main() {
-    MARIADB_IMAGE="" WORDPRESS_IMAGE=""
+    MARIADB_IMAGE="" WORDPRESS_IMAGE="" WORDPRESS_CLI_IMAGE=""
     settings_load "${SETTINGS}" "${KEYS}"
+    WORDPRESS_CLI_IMAGE="${WORDPRESS_CLI_IMAGE:-wordpress:cli}"
 }
 
 ensure_db() {
@@ -56,7 +57,7 @@ ensure_db() {
     load_main
     MARIADB_IMAGE="${MARIADB_IMAGE:-mariadb:11.4}"
     WORDPRESS_IMAGE="${WORDPRESS_IMAGE:-wordpress:6-apache}"
-    settings_save "${SETTINGS}" MARIADB_IMAGE WORDPRESS_IMAGE
+    settings_save "${SETTINGS}" MARIADB_IMAGE WORDPRESS_IMAGE WORDPRESS_CLI_IMAGE
     (umask 077 && mkdir -p "${APP_DIR}/mariadb/data" "${SITES_DIR}")
     if [[ ! -s "${APP_DIR}/mariadb/root_password" ]]; then
         (umask 077 && rand >"${APP_DIR}/mariadb/root_password")
@@ -179,6 +180,20 @@ case "${1:-}" in
             n=$((n + 1))
         done
         log "  ${n} site(s)"
+        ;;
+    wp)
+        # vps-platform plugin run wordpress wp SITE WP-CLI-ARGS...  (for example: wp blog plugin list)
+        site="${2:-}"
+        [[ -n "${site}" ]] || die "usage: vps-platform plugin run wordpress wp SITE COMMAND... (for example: wp blog plugin list)"
+        valid_site "${site}" || die "invalid site name '${site}'."
+        [[ -d "${SITES_DIR}/${site}/html" ]] || die "wordpress: no site named '${site}'."
+        shift 2
+        [[ $# -gt 0 ]] || die "usage: vps-platform plugin run wordpress wp ${site} COMMAND... (for example: option get siteurl)"
+        load_main
+        [[ -n "$(db_cid || true)" ]] || die "wordpress: MariaDB is not running."
+        wp_flags=()
+        [[ -t 0 ]] || wp_flags=(-T)
+        site_compose "${site}" --profile cli run --rm ${wp_flags[@]+"${wp_flags[@]}"} cli wp "$@"
         ;;
     backup-paths)
         printf '%s\n' "${APP_DIR}/settings.env" "${SITES_DIR}" "${APP_DIR}/dumps" "${APP_DIR}/inventory.txt"

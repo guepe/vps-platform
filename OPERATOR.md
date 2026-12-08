@@ -99,6 +99,17 @@ The first site also starts the shared MariaDB. Each further site reuses it with 
 
 MariaDB has no published port: only the sites reach it, on a private network.
 
+**WP-CLI.** Run any WP-CLI command on one site:
+
+```bash
+vps-platform plugin run wordpress wp SITE plugin list
+vps-platform plugin run wordpress wp SITE option get siteurl
+vps-platform plugin run wordpress wp SITE search-replace 'https://old.example' 'https://new.example' --skip-columns=guid
+vps-platform plugin run wordpress wp SITE core update
+```
+
+Each command runs in a short-lived `wordpress:cli` container, as the operator, with that site's files and its own database user only: it cannot read another site's database, publishes no port and is not on the proxy network. The command's exit code is passed on, so it works in scripts. Change the image with `WORDPRESS_CLI_IMAGE` in `apps/wordpress/settings.env`.
+
 **Backup.** The live MariaDB files are never copied (a copy of a running database is not consistent). Before each backup the plugin writes one consistent dump per site (`apps/wordpress/dumps/SITE/db.sql`, with the user's grants), then the platform saves the dumps, the site files and `inventory.txt`. If a dump fails, WordPress is not saved that night and `backup run` reports it; other applications are still saved. Each site has its own dump, so one site can later be restored without touching the others; that recovery procedure is not written yet.
 
 ```bash
@@ -145,6 +156,33 @@ You need the old server's `backup.env` (the Restic password and the S3 keys): **
 
 DNS must point to the new server before the HTTPS certificates can be issued. After a recovery, run `backup run` and `backup restore-test` to prove that the new server is itself a good source.
 
+## 9. Monitor
+
+```bash
+vps-platform monitor run --details          # every check, now
+sudo vps-platform monitor schedule --user NAME   # every 5 minutes, from systemd
+vps-platform monitor status                 # the problems open right now
+```
+
+Each run checks the disk, memory and load; every installed application through its own `plugin status`; every published route over HTTPS (any answer below 400, or 401/403, is fine; no answer or 5xx is a problem); that Caddy runs while routes exist; the age and result of the last backup and restore test; and that the nightly backup timer is active.
+
+It alerts **only when something changes**: one message when a problem appears, one when it is resolved, and `still open` lines in the terminal in between, so a long outage is not a stream of messages. Once a day (07:30 by default) a short report says how many checks passed. If that report stops arriving, the monitor itself has stopped.
+
+Alerts always print; to also receive them on Telegram, put these keys in a `0600` file and load it:
+
+```bash
+# monitor.env
+TELEGRAM_BOT_TOKEN=123456:ABC...        # from @BotFather
+TELEGRAM_CHAT_ID=123456789
+# optional: MONITOR_DISK_THRESHOLD=85  MONITOR_RAM_THRESHOLD=90  MONITOR_LOAD_FACTOR=1.0
+#           MONITOR_BACKUP_MAX_AGE_HOURS=26  MONITOR_RESTORE_MAX_AGE_DAYS=35
+#           MONITOR_DAILY_REPORT=07:30 (or off)  MONITOR_TIMEZONE=Europe/Brussels
+vps-platform monitor setup --from-file monitor.env
+vps-platform monitor test
+```
+
+The token goes to Telegram through a curl configuration read from standard input, so it never appears in a command line or in the output. `sudo vps-platform backup schedule` installs the nightly backup and a restore test on the 1st of each month; without a scheduled restore test, the "restore test too old" alert would have no way to clear. A restore test that never ran is shown as a note, not an alert.
+
 ## Settings
 
 | Variable | Default | Purpose |
@@ -155,6 +193,8 @@ DNS must point to the new server before the HTTPS certificates can be issued. Af
 Use the same values for `init` and `status`.
 
 ## Rehearsal
+
+`tests/e10-rehearsal.sh` rehearses the monitor with a fake Telegram API and fake routes.
 
 `tests/e9-rehearsal.sh` rehearses `restore` in a container; `tests/e8-install.sh` rehearses `install.sh`.
 

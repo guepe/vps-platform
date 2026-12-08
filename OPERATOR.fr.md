@@ -99,6 +99,17 @@ Le premier site démarre aussi la MariaDB partagée. Chaque site suivant la réu
 
 MariaDB n’a aucun port publié : seuls les sites l’atteignent, sur un réseau privé.
 
+**WP-CLI.** Lancez n’importe quelle commande WP-CLI sur un site :
+
+```bash
+vps-platform plugin run wordpress wp SITE plugin list
+vps-platform plugin run wordpress wp SITE option get siteurl
+vps-platform plugin run wordpress wp SITE search-replace 'https://ancien.exemple' 'https://nouveau.exemple' --skip-columns=guid
+vps-platform plugin run wordpress wp SITE core update
+```
+
+Chaque commande s’exécute dans un conteneur `wordpress:cli` éphémère, sous le compte opérateur, avec les fichiers de ce site et son seul utilisateur de base : elle ne peut pas lire la base d’un autre site, ne publie aucun port et n’est pas sur le réseau proxy. Le code de sortie de la commande est transmis, ce qui permet de l’utiliser dans des scripts. Changez l’image avec `WORDPRESS_CLI_IMAGE` dans `apps/wordpress/settings.env`.
+
 **Sauvegarde.** Les fichiers vivants de MariaDB ne sont jamais copiés (la copie d’une base en marche n’est pas cohérente). Avant chaque sauvegarde, le plugin écrit un dump cohérent par site (`apps/wordpress/dumps/SITE/db.sql`, avec les droits de l’utilisateur), puis la plateforme enregistre les dumps, les fichiers des sites et `inventory.txt`. Si un dump échoue, WordPress n’est pas sauvegardé cette nuit-là et `backup run` le signale ; les autres applications le sont quand même. Chaque site a son propre dump : un site pourra être restauré sans toucher aux autres, mais cette procédure de reprise n’est pas encore écrite.
 
 ```bash
@@ -145,6 +156,33 @@ Il faut le `backup.env` de l’ancien serveur (mot de passe Restic et clés S3) 
 
 Le DNS doit pointer vers le nouveau serveur avant que les certificats HTTPS puissent être émis. Après une reprise, lancez `backup run` puis `backup restore-test` pour prouver que le nouveau serveur est lui-même une bonne source.
 
+## 9. Surveillance
+
+```bash
+vps-platform monitor run --details          # tous les contrôles, maintenant
+sudo vps-platform monitor schedule --user NOM    # toutes les 5 minutes, par systemd
+vps-platform monitor status                 # les problèmes ouverts en ce moment
+```
+
+Chaque passage contrôle le disque, la mémoire et la charge ; chaque application installée par son propre `plugin status` ; chaque route publiée en HTTPS (toute réponse sous 400, ou 401/403, est bonne ; pas de réponse ou un 5xx est un problème) ; que Caddy tourne tant qu’il y a des routes ; l’âge et le résultat de la dernière sauvegarde et du dernier test de restauration ; et que le minuteur de sauvegarde nocturne est actif.
+
+Il n’alerte **que lorsque quelque chose change** : un message quand un problème apparaît, un quand il est résolu, et des lignes `still open` dans le terminal entre les deux, pour qu’une longue panne ne devienne pas un flot de messages. Une fois par jour (07h30 par défaut), un court compte rendu indique combien de contrôles ont réussi. S’il cesse d’arriver, c’est la surveillance elle-même qui s’est arrêtée.
+
+Les alertes s’affichent toujours ; pour les recevoir aussi sur Telegram, mettez ces clés dans un fichier `0600` et chargez-le :
+
+```bash
+# monitor.env
+TELEGRAM_BOT_TOKEN=123456:ABC...        # donné par @BotFather
+TELEGRAM_CHAT_ID=123456789
+# facultatif : MONITOR_DISK_THRESHOLD=85  MONITOR_RAM_THRESHOLD=90  MONITOR_LOAD_FACTOR=1.0
+#              MONITOR_BACKUP_MAX_AGE_HOURS=26  MONITOR_RESTORE_MAX_AGE_DAYS=35
+#              MONITOR_DAILY_REPORT=07:30 (ou off)  MONITOR_TIMEZONE=Europe/Brussels
+vps-platform monitor setup --from-file monitor.env
+vps-platform monitor test
+```
+
+Le jeton part vers Telegram par une configuration curl lue sur l’entrée standard : il n’apparaît jamais sur une ligne de commande ni dans la sortie. `sudo vps-platform backup schedule` installe la sauvegarde nocturne et un test de restauration le 1er de chaque mois ; sans test de restauration planifié, l’alerte « test de restauration trop ancien » ne pourrait jamais se résoudre. Un test de restauration jamais exécuté est signalé comme une remarque, pas comme une alerte.
+
 ## Paramètres
 
 | Variable | Valeur par défaut | Rôle |
@@ -155,6 +193,8 @@ Le DNS doit pointer vers le nouveau serveur avant que les certificats HTTPS puis
 Utilisez les mêmes valeurs pour `init` et `status`.
 
 ## Répétition
+
+`tests/e10-rehearsal.sh` répète la surveillance avec une fausse API Telegram et de fausses routes.
 
 `tests/e9-rehearsal.sh` répète `restore` en conteneur ; `tests/e8-install.sh` répète `install.sh`.
 

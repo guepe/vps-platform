@@ -32,6 +32,8 @@ Plugins run as the operator, not as root.
 | `PLATFORM_DIR` | The platform directory |
 | `VPS_PLATFORM_LIB` | The `lib/` directory, to source `settings.sh` and `compose-check.sh` |
 
+`status` must exit non-zero, with a one-line reason on its last line, when the application is not healthy: the monitor relies on it to raise an alert.
+
 `install` must be safe to run again and must keep existing credentials.
 
 `plugin.sh verify-restore` checks the restored data in `RESTORED_APP_DIR` (the platform exports `RESTORE_DIR`, `RESTORED_APP_DIR` and `RESTORE_PROJECT`, a unique name to use for any isolated container); it exits 0 when the data is usable, or 64 when the plugin has no check, in which case the platform only verifies that files came back. An unknown command must exit 64.

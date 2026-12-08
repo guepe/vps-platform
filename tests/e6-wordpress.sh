@@ -74,6 +74,19 @@ wp_curl alpha -o /dev/null -X POST "http://127.0.0.1/wp-admin/install.php?step=2
     -d "weblog_title=Alpha&user_name=admin&admin_password=Str0ng-test-pass-123&admin_password2=Str0ng-test-pass-123&pw_weak=1&admin_email=a@example.org&Submit=Install"
 has "alpha setup created its tables" "$(as_site alpha 'SHOW TABLES FROM wp_alpha')" wp_options
 
+# WP-CLI: one command at a time, on one site.
+has "wp reads the site's title" "$("${PLUGIN}" wp alpha option get blogname 2>/dev/null)" Alpha
+has "wp lists the site's users" "$("${PLUGIN}" wp alpha user list --field=user_login 2>/dev/null)" admin
+"${PLUGIN}" wp alpha option update blogdescription "Changed by wp" >/dev/null 2>&1
+has "a change made with wp is in the site's database" "$(as_site alpha 'SELECT option_value FROM wp_alpha.wp_options WHERE option_name="blogdescription"')" "Changed by wp"
+if "${PLUGIN}" wp beta core is-installed >/dev/null 2>&1; then fail "wp reported an uninstalled site as installed"; else pass "wp passes the command's failure on (beta is not set up)"; fi
+if "${PLUGIN}" wp alpha db query 'SHOW TABLES FROM wp_beta' >/dev/null 2>&1; then fail "wp on alpha can read beta's database"; else pass "wp on alpha cannot read beta's database"; fi
+out="$("${PLUGIN}" wp nosuch core version 2>&1 || true)"
+has "an unknown site is refused" "${out}" "no site named"
+out="$("${PLUGIN}" wp alpha 2>&1 || true)"
+has "a missing command is explained" "${out}" "usage"
+ok "wp left no container running" test -z "$(docker ps -q --filter label=com.docker.compose.service=cli)"
+
 out="$("${PLUGIN}" prepare-backup 2>&1)"
 ok "a dump per site" test -s "${APP_DIR}/dumps/alpha/db.sql" -a -s "${APP_DIR}/dumps/beta/db.sql"
 inv="$(cat "${APP_DIR}/inventory.txt")"

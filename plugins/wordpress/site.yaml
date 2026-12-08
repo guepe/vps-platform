@@ -43,6 +43,31 @@ services:
           - wp-${WP_SITE}
       database: {}
 
+  # WP-CLI, one command at a time (profile "cli"): `vps-platform plugin run wordpress wp SITE ...`.
+  # It sees only this site's files and database, runs as the operator, publishes nothing
+  # and is not on the proxy network.
+  cli:
+    image: ${WORDPRESS_CLI_IMAGE:-wordpress:cli}
+    profiles: ["cli"]
+    user: "${WP_UID:?}:${WP_GID:?}"
+    environment:
+      WORDPRESS_DB_HOST: wordpress-db
+      WORDPRESS_DB_NAME: ${WP_DB_NAME:?}
+      WORDPRESS_DB_USER: ${WP_DB_NAME}
+      WORDPRESS_DB_PASSWORD_FILE: /run/secrets/db_password
+      WP_CLI_CACHE_DIR: /tmp/wp-cli-cache
+      HOME: /tmp
+    secrets:
+      - db_password
+    volumes:
+      - type: bind
+        source: ${WP_SITE_DIR:?}/html
+        target: /var/www/html
+        bind:
+          create_host_path: false
+    networks:
+      database: {}
+
 secrets:
   db_password:
     file: ${WP_SITE_DIR}/db_password

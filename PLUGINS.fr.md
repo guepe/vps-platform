@@ -32,6 +32,8 @@ Les plugins s’exécutent avec le compte opérateur, pas en root.
 | `PLATFORM_DIR` | Le répertoire de la plateforme |
 | `VPS_PLATFORM_LIB` | Le répertoire `lib/`, pour charger `settings.sh` et `compose-check.sh` |
 
+`status` doit sortir avec un code non nul, avec une raison en une ligne en dernière ligne, quand l’application n’est pas en bonne santé : la surveillance s’y appuie pour lever une alerte.
+
 `install` doit pouvoir être relancé sans risque et conserver les identifiants existants.
 
 `plugin.sh verify-restore` vérifie les données restaurées dans `RESTORED_APP_DIR` (la plateforme exporte `RESTORE_DIR`, `RESTORED_APP_DIR` et `RESTORE_PROJECT`, un nom unique à utiliser pour tout conteneur isolé) ; il se termine par 0 si les données sont utilisables, ou par 64 si le plugin n’a pas de contrôle, auquel cas la plateforme vérifie seulement que des fichiers sont revenus. Toute commande inconnue doit se terminer par 64.

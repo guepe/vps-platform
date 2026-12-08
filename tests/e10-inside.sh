@@ -111,7 +111,7 @@ has "the resolution of the backup problem is announced" "${out}" "resolved"
 
 echo "== an application goes down, then comes back"
 out="$("${P}" monitor run --details 2>&1)"
-has "the application is checked through its plugin" "${out}" "hello: hello: ready"
+has "the application is checked through its plugin" "${out}" "ok       hello: ready"
 mv "${APPS}/hello/settings.env" "${W}/settings.hello"
 out="$("${P}" monitor run 2>&1)" && rc=0 || rc=$?
 has "a problem exits 1" "${rc}" 1

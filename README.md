@@ -95,8 +95,18 @@ The install script only downloads the platform and links the command; it never t
       An application with no snapshot fails the restore test. A failed database dump stops that application's backup, so a stale dump never passes as current. The last success and the last restore test are reported separately.
     </td>
     <td width="50%" valign="top">
+      <b>Alerts without noise</b><br>
+      The monitor checks the server, each application, each public route and the freshness of backups and restore tests. It speaks only when something changes, and a daily report proves it still runs.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
       <b>Plain and checked</b><br>
       Bash and Compose files you can read. ShellCheck-clean, idempotent, rehearsed in a clean container and then on a real VM. Documentation in English and French.
+    </td>
+    <td width="50%" valign="top">
+      <b>A lost server comes back</b><br>
+      Install the platform on a new VPS, give it the repository settings, and <code>restore</code> rebuilds every application from S3, importing each database dump and republishing the routes. It never overwrites existing data.
     </td>
   </tr>
 </table>
@@ -107,8 +117,9 @@ The install script only downloads the platform and links the command; it never t
 |---|---|
 | `init` | Prepare the VPS: operator account, SSH key, Docker, Restic, directories, network (sudo) |
 | `status` | Check that the platform is ready |
-| `plugin list \| install NAME [ARGS] \| status NAME` | Add or inspect an application |
+| `plugin list \| install NAME [ARGS] \| status NAME \| run NAME COMMAND` | Add, inspect or drive an application (for example `run wordpress wp SITE plugin list`) |
 | `caddy publish \| unpublish \| status` | Manage public HTTPS routes |
+| `monitor run \| status \| setup \| test \| schedule` | Check everything, alert only on changes, daily report, optional Telegram |
 | `restore [--list] [--app NAME]` | Rebuild applications from the repository on a new server |
 | `backup setup \| run \| status \| inventory \| restore-test \| schedule` | Back up, inspect and prove restores |
 
@@ -119,8 +130,8 @@ The install script only downloads the platform and links the command; it never t
 - [x] CouchDB, WordPress and Odoo plugins
 - [x] One-line install
 - [x] Recovery of a whole server from S3 on a replacement VPS
-- [ ] Monitoring with state-change alerts and a daily report
-- [ ] WP-CLI for the WordPress sites
+- [x] Monitoring with state-change alerts and a daily report
+- [x] WP-CLI for the WordPress sites
 - [ ] Optional access hardening (SSH, firewall, Tailscale)
 
 ## Documentation
