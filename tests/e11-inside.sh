@@ -83,6 +83,16 @@ has "the failure is reported" "${out}" "[FAIL] hello: it is not healthy after th
 has "with the way back" "${out}" "docker tag sha256:cccc fixture/two:2"
 rm -f "${APPS}/hello/fail-update" "${APPS}/hello/outdated"
 
+echo "== an image recipe: the way back is the base image it was pinned to"
+D1="sha256:$(printf '1%.0s' $(seq 64))"; D2="sha256:$(printf '2%.0s' $(seq 64))"
+printf 'odoo:19.0 recipe:%s current:%s\n' "${D1}" "${D2}" >"${APPS}/hello/outdated"
+out="$("${P}" update 2>&1)" || fail "update failed: ${out}"
+has "a successful update of a recipe prints the way back" "${out}" "to go back: vps-platform plugin run hello image-rollback ${D1}"
+printf 'odoo:19.0 recipe:%s current:%s\n' "${D1}" "${D2}" >"${APPS}/hello/outdated"
+touch "${APPS}/hello/fail-update"
+out="$("${P}" update 2>&1 || true)"
+has "and so does a failed one" "${out}" "to go back: vps-platform plugin run hello image-rollback ${D1}"
+
 echo "== an application that is not healthy is not updated"
 printf 'fixture/one:1 sha256:eeee sha256:ffff\n' >"${APPS}/hello/outdated"
 mv "${APPS}/hello/settings.env" "${WORK}/settings.hello"

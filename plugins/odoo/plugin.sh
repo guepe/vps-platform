@@ -297,6 +297,23 @@ case "${1:-}" in
         pin_recipe_base
         exec "$0" install
         ;;
+    image-rollback)
+        # image-rollback sha256:DIGEST: set the recipe's base image back to that digest and rebuild.
+        # (An update of a recipe changes its FROM line; `vps-platform update` prints this command.)
+        digest="${2:-}"
+        [[ "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || die "usage: vps-platform plugin run odoo image-rollback sha256:DIGEST (the digest is in ${PLATFORM_DIR}/updates.log)"
+        [[ -f "${IMAGE_DIR}/Dockerfile" ]] || die "odoo: no image recipe."
+        from="$(grep -m1 -iE '^FROM ' "${IMAGE_DIR}/Dockerfile" | awk '{print $2}')"
+        python3 -I - "${IMAGE_DIR}/Dockerfile" "${from%%@*}@${digest}" <<'PY'
+import re, sys
+path, new = sys.argv[1], sys.argv[2]
+s = open(path).read()
+s = re.sub(r"(?im)^FROM\s+\S+", "FROM " + new, s, count=1)
+open(path, "w").write(s)
+PY
+        log "odoo: the recipe is back on ${from%%@*}@${digest}"
+        exec "$0" install
+        ;;
     remove-plan)
         [[ -z "${2:-}" ]] || exit 65   # no items: only the whole application can be removed
         log "  - stop and delete the Odoo and PostgreSQL containers"

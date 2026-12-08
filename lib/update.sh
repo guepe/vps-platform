@@ -28,6 +28,17 @@ update_has_plugin() {
 }
 
 
+# update_way_back APP REF OLD: the command that puts the previous image back. OLD is an image ID
+# (kept on this server until you prune images) or, for an image recipe, "recipe:sha256:DIGEST" (the
+# base image the recipe was pinned to). Restore the final backup too if the data was changed.
+update_way_back() {
+    local app="$1" ref="$2" old="$3"
+    case "${old}" in
+        sha256:*) log "       to go back: docker tag ${old} ${ref} && vps-platform plugin run ${app} update" ;;
+        recipe:sha256:*) log "       to go back: vps-platform plugin run ${app} image-rollback ${old#recipe:}" ;;
+    esac
+}
+
 cmd_update() {
     local name="" check=0 no_backup=0 failed=0 updated=0 current=0 available=0 dir app
     while [[ $# -gt 0 ]]; do
@@ -116,7 +127,7 @@ cmd_update() {
             log "[FAIL] ${app}: it is not healthy after the update."
             for c in "${changed[@]}"; do
                 IFS='|' read -r ref old new <<<"${c}"
-                [[ "${old}" != sha256:* ]] || log "       to go back: docker tag ${old} ${ref} && vps-platform plugin run ${app} update"
+                update_way_back "${app}" "${ref}" "${old}"
             done
             failed=$((failed + 1))
             continue
@@ -124,7 +135,8 @@ cmd_update() {
         log "[ok]   ${app}: updated (${summary}); healthy."
         for c in "${changed[@]}"; do
             IFS='|' read -r ref old new <<<"${c}"
-            log "       was: ${ref} ${old} (kept until you prune images; recorded in ${PLATFORM_DIR}/updates.log)"
+            log "       was: ${ref} ${old} (recorded in ${PLATFORM_DIR}/updates.log)"
+            update_way_back "${app}" "${ref}" "${old}"
         done
         updated=$((updated + 1))
     done

@@ -233,6 +233,14 @@ out="$("${PLUGIN}" image-update 2>&1)" || fail "image-update after an old pin fa
 has "image-update pins it to the current base again" "${out}" "the recipe is now pinned to odoo:19.0@sha256:"
 ok "and nothing is behind" test -z "$("${PLUGIN}" outdated)"
 has "Odoo runs after the rebuild" "$(login)" '"uid": 2'
+# The way back for a recipe: its base image pinned to the digest it had before.
+cur_digest="$(grep -m1 -iE '^FROM ' "${APP_DIR}/image/Dockerfile" | sed 's/.*@//')"
+out="$("${PLUGIN}" image-rollback "not-a-digest" 2>&1 || true)"
+has "image-rollback refuses what is not a digest" "${out}" "usage:"
+out="$("${PLUGIN}" image-rollback "${cur_digest}" 2>&1)" || fail "image-rollback failed: ${out}"
+has "image-rollback puts the recipe back on that digest" "${out}" "the recipe is back on odoo:19.0@${cur_digest}"
+has "and the Dockerfile says so" "$(grep -m1 -iE '^FROM ' "${APP_DIR}/image/Dockerfile")" "odoo:19.0@${cur_digest}"
+has "Odoo runs after the rollback" "$(login)" '"uid": 2'
 
 # A failed dump must stop the backup of this application.
 docker stop "$(docker ps -q --filter label=com.docker.compose.project=vps-platform-odoo --filter label=com.docker.compose.service=postgres)" >/dev/null
