@@ -24,7 +24,7 @@ wp_env() {
     export WP_UID WP_GID WP_APP_DIR="${APP_DIR}" WP_DB_NETWORK="${DB_NETWORK}" \
         WP_PROXY_NETWORK="${PROXY_NETWORK}" WP_PLUGIN_DIR="${PLUGIN_DIR}" \
         MARIADB_IMAGE WORDPRESS_IMAGE WORDPRESS_CLI_IMAGE
-    WP_UID="$(id -u)" WP_GID="$(id -g)"
+    WP_UID="${WP_RUN_UID:-$(id -u)}" WP_GID="${WP_RUN_GID:-$(id -g)}"
 }
 db_compose() { wp_env; docker compose --project-name vps-platform-wordpress-db -f "${PLUGIN_DIR}/mariadb.yaml" "$@"; }
 site_compose() { # SITE ARGS...
@@ -191,6 +191,10 @@ case "${1:-}" in
         [[ $# -gt 0 ]] || die "usage: vps-platform plugin run wordpress wp ${site} COMMAND... (for example: option get siteurl)"
         load_main
         [[ -n "$(db_cid || true)" ]] || die "wordpress: MariaDB is not running."
+        # Run as the owner of the site's files, whoever types the command: WP-CLI refuses root.
+        WP_RUN_UID="$(stat -c %u "${SITES_DIR}/${site}/html" 2>/dev/null || stat -f %u "${SITES_DIR}/${site}/html")"
+        WP_RUN_GID="$(stat -c %g "${SITES_DIR}/${site}/html" 2>/dev/null || stat -f %g "${SITES_DIR}/${site}/html")"
+        export WP_RUN_UID WP_RUN_GID
         wp_flags=()
         [[ -t 0 ]] || wp_flags=(-T)
         site_compose "${site}" --profile cli run --rm ${wp_flags[@]+"${wp_flags[@]}"} cli wp "$@"

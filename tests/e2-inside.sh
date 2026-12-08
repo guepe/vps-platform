@@ -53,6 +53,18 @@ if [[ "${out}" == *"db: port 5984"* ]]; then pass "public port refused and named
 out="$( (compose_check_ports "${FIX}/compose-mixed.yaml") 2>&1 || true)"
 if [[ "${out}" == *"other: port 8443"* && "${out}" != *"private:"* ]]; then pass "only the public binding is reported"; else fail "mixed file: ${out}"; fi
 
+echo "== root is refused where the platform belongs to an operator"
+OWNED="${WORK}/owned"
+mkdir -p "${OWNED}/apps"
+chown -R nobody "${OWNED}"
+for cmd in "plugin install hello" "backup run" "restore" "monitor run"; do
+    # shellcheck disable=SC2086
+    out="$(VPS_PLATFORM_DIR="${OWNED}" "${ROOT}/bin/vps-platform" ${cmd} 2>&1 || true)"
+    if [[ "${out}" == *"run this as 'nobody'"* && "${out}" == *"sudo -u nobody vps-platform ${cmd}"* ]]; then pass "'${cmd}' as root is refused, with the right command"; else fail "'${cmd}' as root: ${out}"; fi
+done
+out="$(VPS_PLATFORM_DIR="${OWNED}" "${ROOT}/bin/vps-platform" plugin list 2>&1)"
+if [[ "${out}" != *"run this as"* ]]; then pass "reading (plugin list) is still allowed as root"; else fail "plugin list refused"; fi
+
 echo "== plugin contract"
 PLATFORM="${ROOT}/bin/vps-platform"
 export VPS_PLATFORM_DIR="${WORK}/platform"

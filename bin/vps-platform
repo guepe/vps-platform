@@ -20,6 +20,8 @@ Commands:
 USAGE
 }
 
+# shellcheck disable=SC2034  # used by require_operator
+INVOKED_ARGS="$*"
 command="${1:-}"
 [[ $# -eq 0 ]] || shift
 case "${command}" in
@@ -34,6 +36,8 @@ case "${command}" in
         cmd_status "$@"
         ;;
     plugin)
+        # wp runs as the owner of the site's files, so it is allowed as root; list and status only read.
+        if [[ "${1:-}" == install || ( "${1:-}" == run && "${3:-}" != wp ) ]]; then require_operator; fi
         # shellcheck source=lib/plugins.sh
         . "${ROOT}/lib/plugins.sh"
         cmd_plugin "$@"
@@ -44,16 +48,19 @@ case "${command}" in
         cmd_caddy "$@"
         ;;
     backup)
+        if [[ "${1:-}" == setup || "${1:-}" == run || "${1:-}" == restore-test ]]; then require_operator; fi
         # shellcheck source=lib/backup.sh
         . "${ROOT}/lib/backup.sh"
         cmd_backup "$@"
         ;;
     monitor)
+        if [[ "${1:-}" == run || "${1:-}" == setup || "${1:-}" == test ]]; then require_operator; fi
         # shellcheck source=lib/monitor.sh
         . "${ROOT}/lib/monitor.sh"
         cmd_monitor "$@"
         ;;
     restore)
+        require_operator
         # shellcheck source=lib/restore.sh
         . "${ROOT}/lib/restore.sh"
         cmd_restore "$@"
