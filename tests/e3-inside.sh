@@ -132,6 +132,34 @@ printf 'BACKUP_KEEP_DAILY=1\n' >>"${VPS_PLATFORM_DIR}/backup/backup.env"
 "${P}" backup retention >/dev/null 2>&1
 if [[ "$(snap_count removed)" == 1 ]]; then pass "the removal marker survives the retention"; else fail "marker pruned"; fi
 if [[ "$(snap_count app:gone)" == 2 ]]; then pass "and the application's own snapshots are cut down separately (1 + the marker)"; else fail "app:gone has $(snap_count app:gone)"; fi
+# a preview never writes to the repository: a stale lock (a killed backup) is still there after it
+mkdir -p "${WORK}/big" && head -c 1000000000 /dev/urandom >"${WORK}/big/blob"
+restic backup --quiet --tag app:big --host vps-platform "${WORK}/big" >/dev/null 2>&1 &
+lp=$!
+for _ in $(seq 1 40); do [[ -z "$(restic list locks --no-lock 2>/dev/null)" ]] || break; sleep 0.25; done
+kill -9 "${lp}" 2>/dev/null || true
+wait "${lp}" 2>/dev/null || true
+rm -rf "${WORK}/big"
+locks() { restic list locks --no-lock 2>/dev/null | grep -c . || true; }
+if [[ "$(locks)" -ge 1 ]]; then
+    stale="$(locks)"
+    "${P}" backup retention --dry-run >/dev/null 2>&1
+    if [[ "$(locks)" == "${stale}" ]]; then pass "--dry-run leaves a stale lock alone (read-only)"; else fail "dry run removed a lock"; fi
+    "${P}" backup retention >/dev/null 2>&1
+    if [[ "$(locks)" == 0 ]]; then pass "the real retention clears the stale lock before pruning"; else fail "stale lock still there"; fi
+else
+    fail "could not leave a stale lock behind"
+fi
+# the repository is checked BEFORE pruning: a damaged repository prunes nothing
+for d in 20 21 22; do seed app:hello "${d}"; done
+mv "${REPO}/data" "${WORK}/data.saved"
+n_damaged="$(snap_count app:hello)"
+out="$("${P}" backup run 2>&1 || true)"
+if [[ "${out}" == *"repository check failed"* ]]; then pass "a damaged repository is reported by the check"; else fail "check did not fail: ${out}"; fi
+if [[ "$(snap_count app:hello)" -ge "${n_damaged}" ]]; then pass "and nothing was pruned from it"; else fail "pruned a damaged repository"; fi
+cp -a "${WORK}/data.saved/." "${REPO}/data/" && rm -rf "${WORK}/data.saved"
+"${P}" backup run >/dev/null 2>&1
+if [[ "$(snap_count app:hello)" == 1 ]]; then pass "once repaired, the next run prunes as usual"; else fail "not pruned after repair: $(snap_count app:hello)"; fi
 for bad in "abc" "0"; do
     sed -i "s/^BACKUP_KEEP_DAILY=.*/BACKUP_KEEP_DAILY=${bad}/" "${VPS_PLATFORM_DIR}/backup/backup.env"
     out="$("${P}" backup retention 2>&1 || true)"

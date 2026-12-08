@@ -235,10 +235,10 @@ backup_retention() {
     backup_prepare
     backup_retention_values
     local args=(--host "${BACKUP_HOST}" --group-by tags --keep-daily "${BACKUP_KEEP_DAILY}" --keep-weekly "${BACKUP_KEEP_WEEKLY}" --keep-monthly "${BACKUP_KEEP_MONTHLY}")
-    backup_unlock_stale
+    [[ "${dry}" -eq 1 ]] || backup_unlock_stale   # a preview never writes to the repository
     log "Retention: the last ${BACKUP_KEEP_DAILY} daily, ${BACKUP_KEEP_WEEKLY} weekly and ${BACKUP_KEEP_MONTHLY} monthly snapshots of each application."
     if [[ "${dry}" -eq 1 ]]; then
-        restic forget --dry-run "${args[@]}"
+        restic forget --dry-run --no-lock "${args[@]}"
         log "Dry run: nothing was removed."
         return 0
     fi
@@ -295,8 +295,15 @@ backup_run() {
     if [[ "${apps}" -eq 0 ]]; then
         log "No applications to back up."
     else
+        # The repository is checked first: nothing is pruned from a repository that is not sound.
+        local check_ok=1
+        if ! restic check --quiet --no-lock; then
+            log "[FAIL] repository check failed."
+            failed=$((failed + 1))
+            check_ok=0
+        fi
         # Retention only after a full run that succeeded: a failure or a partial run prunes nothing.
-        if [[ "${failed}" -eq 0 && -z "${only}" ]]; then
+        if [[ "${failed}" -eq 0 && "${check_ok}" -eq 1 && -z "${only}" ]]; then
             RETENTION_LAST_RUN="$(date -u +%FT%TZ)"
             backup_unlock_stale
             if (backup_retention_values && restic forget --prune --quiet --host "${BACKUP_HOST}" --group-by tags \
@@ -306,10 +313,6 @@ backup_run() {
                 RETENTION_LAST_RESULT="failed"
                 log "[WARN] retention: the backups were saved, but the old snapshots could not be pruned (vps-platform backup retention shows why)."
             fi
-        fi
-        if ! restic check --quiet --no-lock; then
-            log "[FAIL] repository check failed."
-            failed=$((failed + 1))
         fi
     fi
 
