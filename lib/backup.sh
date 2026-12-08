@@ -20,7 +20,7 @@ Usage: vps-platform backup <command>
 
   setup --from-file FILE   Store the repository settings (S3 keys, 0600 file), create the
                            repository password and the repository (run as the operator)
-  run                      Back up every application now (run as the operator)
+  run [--app NAME]         Back up every application now, or only one (run as the operator)
   restore-test [--app NAME] [--snapshot ID] [--keep]
                            Fetch the latest snapshot of each application from the repository, restore it
                            in an isolated directory and verify it (run as the operator)
@@ -199,10 +199,23 @@ backup_save_state() {
     settings_save "${BACKUP_DIR}/state.env" ${BACKUP_STATE_KEYS}
 }
 
+# backup_run [--app NAME]: every application, or one. A run of one application is a partial
+# copy: it does not change "the last successful backup" that the status and the monitor read.
+# BACKUP_LOCK_HELD=1 means the caller (remove, update) already holds the lock.
 backup_run() {
+    local only=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --app) only="${2:-}"; shift 2 ;;
+            *) backup_usage >&2; die "unknown option '$1'." ;;
+        esac
+    done
     install -d -m 700 "${BACKUP_DIR}"
-    exec 9>"${BACKUP_DIR}/lock"
-    flock -n 9 || die "another backup is already running."
+    if [[ "${BACKUP_LOCK_HELD:-0}" != 1 ]]; then
+        exec 9>"${BACKUP_DIR}/lock"
+        flock -n 9 || die "another backup is already running."
+    fi
+    [[ -z "${only}" || -d "${PLATFORM_DIR}/apps/${only}" ]] || die "no application named '${only}'."
     backup_prepare
     local key
     for key in ${BACKUP_STATE_KEYS}; do printf -v "${key}" '%s' ""; done
@@ -212,6 +225,7 @@ backup_run() {
     for dir in "${PLATFORM_DIR}/apps"/*/; do
         [[ -d "${dir}" ]] || continue
         name="$(basename "${dir}")"
+        [[ -z "${only}" || "${only}" == "${name}" ]] || continue
         apps=$((apps + 1))
         if ! backup_prepare_app "${name}"; then
             log "[FAIL] ${name}: its plugin could not prepare the backup (nothing was saved for it)."
@@ -233,14 +247,16 @@ backup_run() {
         failed=$((failed + 1))
     fi
 
-    BACKUP_LAST_RUN="$(date -u +%FT%TZ)"
-    if [[ "${failed}" -eq 0 ]]; then
-        BACKUP_LAST_RESULT="ok"
-        BACKUP_LAST_OK="${BACKUP_LAST_RUN}"
-    else
-        BACKUP_LAST_RESULT="failed"
+    if [[ -z "${only}" ]]; then
+        BACKUP_LAST_RUN="$(date -u +%FT%TZ)"
+        if [[ "${failed}" -eq 0 ]]; then
+            BACKUP_LAST_RESULT="ok"
+            BACKUP_LAST_OK="${BACKUP_LAST_RUN}"
+        else
+            BACKUP_LAST_RESULT="failed"
+        fi
+        backup_save_state
     fi
-    backup_save_state
     [[ "${failed}" -eq 0 ]] || die "${failed} backup step(s) failed."
 }
 
@@ -462,7 +478,7 @@ cmd_backup() {
     [[ $# -eq 0 ]] || shift
     case "${sub}" in
         setup) backup_setup "$@" ;;
-        run) backup_run ;;
+        run) backup_run "$@" ;;
         restore-test) backup_restore_test "$@" ;;
         status) backup_status ;;
         inventory) backup_inventory "$@" ;;

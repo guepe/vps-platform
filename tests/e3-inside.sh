@@ -90,6 +90,18 @@ if [[ "${out}" == *"[ok]   orphan"* ]]; then pass "the other applications are st
 rm "${VPS_PLATFORM_DIR}/apps/hello/fail-prepare"
 unset RESTIC_REPOSITORY RESTIC_PASSWORD
 
+echo "== backing up one application"
+out_before="$("${P}" backup status 2>&1 | grep '^Backup:')"
+echo "newer hello data" >"${VPS_PLATFORM_DIR}/apps/hello/data.txt"
+out="$("${P}" backup run --app hello 2>&1)"
+if [[ "${out}" == *"[ok]   hello"* && "${out}" != *"orphan"* ]]; then pass "run --app saves only that application"; else fail "run --app: ${out}"; fi
+export RESTIC_REPOSITORY="${REPO}" RESTIC_PASSWORD="${pw}"
+if [[ "$(restic dump latest "${VPS_PLATFORM_DIR}/apps/hello/data.txt" --tag app:hello)" == *"newer hello data"* ]]; then pass "and its new data is in the repository"; else fail "new data missing"; fi
+unset RESTIC_REPOSITORY RESTIC_PASSWORD
+if [[ "$("${P}" backup status 2>&1 | grep '^Backup:')" == "${out_before}" ]]; then pass "a partial run does not change the last backup of everything"; else fail "partial run changed the global state"; fi
+out="$("${P}" backup run --app nothere 2>&1 || true)"
+if [[ "${out}" == *"no application named"* ]]; then pass "an unknown application is refused"; else fail "unknown app: ${out}"; fi
+
 echo "== status, state and lock"
 out="$("${P}" backup status 2>&1)"
 if [[ "${out}" == *"last successful off-server copy 20"* && "${out}" == *"Restore test:  none yet."* && "${out}" == *"app:hello"* ]]; then pass "status shows the last success and snapshots"; else fail "status: ${out}"; fi
