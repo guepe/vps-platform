@@ -62,7 +62,7 @@ cmd_remove() {
     if [[ "${confirm}" != "${word}" ]]; then
         log "This would remove '${word}'${item:+ (of ${name})}:"
         if [[ "${has_plugin}" -eq 1 ]]; then plugin_run "${name}" remove-plan ${item:+"${item}"}; else log "  - move the folder of '${name}' (no plugin handles it: nothing is running)"; fi
-        log "  - move its files to ${removed} (nothing is deleted)"
+        log "  - move all its files to ${PLATFORM_DIR}/removed/${name}${item:+-${item}}-<time of removal>/ (nothing is deleted)"
         [[ -n "${item}" ]] || log "  - leave a marker in the backup repository, so a recovery does not bring it back"
         log "  - first take a final backup of '${name}'"
         log "Nothing was changed. To do it: vps-platform remove ${name}${item:+ ${item}} --confirm ${word}"

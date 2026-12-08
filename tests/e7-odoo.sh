@@ -204,7 +204,8 @@ printf 'FROM postgres:16\nLABEL vps.test=update\n' | docker build -q -t postgres
 new_id="$(docker image inspect postgres:16 --format '{{.Id}}')"
 "${PLUGIN}" outdated >/dev/null 2>&1 || fail "outdated must succeed when nothing is behind"
 has "a newer PostgreSQL image is reported as behind" "$("${PLUGIN}" outdated)" "postgres:16 ${orig_id}"
-"${PLUGIN}" update >/dev/null 2>&1 || fail "update failed"
+out="$("${PLUGIN}" update 2>&1)" || fail "update failed: ${out}"
+lacks "update prints no Compose progress lines" "${out}" " Container "
 has "PostgreSQL now runs the new image" "$(docker inspect "$(docker ps -q --filter label=com.docker.compose.project=vps-platform-odoo --filter label=com.docker.compose.service=postgres)" --format '{{.Image}}')" "${new_id}"
 has "the data survived (the volume is kept)" "$(psql_live "${DB}" "SELECT name FROM res_partner WHERE name='Persist Test'")" "Persist Test"
 has "Odoo still signs in" "$(login)" '"uid": 2'

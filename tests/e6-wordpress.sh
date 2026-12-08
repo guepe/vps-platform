@@ -258,7 +258,12 @@ orig_id="$(docker image inspect mariadb:11.4 --format '{{.Id}}')"
 printf 'FROM mariadb:11.4\nLABEL vps.test=update\n' | docker build -q -t mariadb:11.4 - >/dev/null
 new_id="$(docker image inspect mariadb:11.4 --format '{{.Id}}')"
 has "a newer MariaDB image is reported as behind" "$("${PLUGIN}" outdated)" "mariadb:11.4 ${orig_id}"
-"${PLUGIN}" update >/dev/null 2>&1 || fail "update failed"
+out="$("${PLUGIN}" update 2>&1)" || fail "update failed: ${out}"
+lacks "update prints no Compose progress lines" "${out}" " Container "
+has "but still says which site runs" "${out}" "wordpress: alpha: running"
+out="$("${PLUGIN}" wp alpha option get blogname 2>&1)"
+lacks "wp prints no Compose progress lines" "${out}" "Container"
+has "and only the answer" "${out}" "Alpha"
 has "MariaDB now runs the new image" "$(docker inspect vps-platform-wordpress-db-mariadb-1 --format '{{.Image}}')" "${new_id}"
 has "the sites still read their data" "$("${PLUGIN}" wp alpha option get blogname 2>/dev/null)" Alpha
 has "all the sites are running" "$("${PLUGIN}" status)" "3 site(s)"

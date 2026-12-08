@@ -22,7 +22,7 @@ USAGE
 }
 
 caddy_compose() {
-    (cd "${CADDY_DIR}" && PROXY_NETWORK="${PROXY_NETWORK}" docker compose "$@")
+    (cd "${CADDY_DIR}" && PROXY_NETWORK="${PROXY_NETWORK}" docker compose --progress quiet "$@")
 }
 
 caddy_running() {
@@ -34,6 +34,15 @@ caddy_routes() {
     for f in "${CADDY_DIR}/routes.d"/*.caddy; do
         [[ -e "${f}" ]] && printf '%s\n' "$(basename "${f}" .caddy)"
     done
+}
+
+# caddy_reload: Caddy logs the reload as JSON on its error output; show that only if it fails.
+caddy_reload() {
+    local out
+    if ! out="$(caddy_compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile 2>&1 </dev/null)"; then
+        printf '%s\n' "${out}" >&2
+        die "Caddy could not reload its configuration (see above)."
+    fi
 }
 
 # Optional settings in caddy/settings.env: CADDY_EMAIL (Let's Encrypt contact),
@@ -63,7 +72,7 @@ caddy_publish() {
         printf '    reverse_proxy %s\n}\n' "${upstream}"
     } >"${CADDY_DIR}/routes.d/${name}.caddy"
     if caddy_running; then
-        caddy_compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null
+        caddy_reload
         log "Route '${name}' published (${host} -> ${upstream}); Caddy reloaded."
     else
         caddy_compose up -d >/dev/null
@@ -83,7 +92,7 @@ caddy_unpublish() {
         caddy_compose down >/dev/null
         log "Route '${name}' removed; no route left, Caddy stopped."
     else
-        caddy_compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null
+        caddy_reload
         log "Route '${name}' removed; Caddy reloaded."
     fi
 }

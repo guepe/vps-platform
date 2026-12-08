@@ -28,13 +28,13 @@ wp_env() {
         MARIADB_IMAGE WORDPRESS_IMAGE WORDPRESS_CLI_IMAGE
     WP_UID="${WP_RUN_UID:-$(id -u)}" WP_GID="${WP_RUN_GID:-$(id -g)}"
 }
-db_compose() { wp_env; docker compose --project-name vps-platform-wordpress-db -f "${PLUGIN_DIR}/mariadb.yaml" "$@"; }
+db_compose() { wp_env; docker compose --project-name vps-platform-wordpress-db -f "${PLUGIN_DIR}/mariadb.yaml" --progress quiet "$@"; }
 site_compose() { # SITE ARGS...
     local site="$1"
     shift
     wp_env
     WP_SITE="${site}" WP_SITE_DIR="${SITES_DIR}/${site}" WP_DB_NAME="$(db_name "${site}")" WP_TABLE_PREFIX="$(site_prefix "${site}")" \
-        docker compose --project-name "vps-platform-wp-${site}" -f "${PLUGIN_DIR}/site.yaml" "$@"
+        docker compose --project-name "vps-platform-wp-${site}" -f "${PLUGIN_DIR}/site.yaml" --progress quiet "$@"
 }
 db_name() { printf 'wp_%s' "${1//-/_}"; }
 # The table prefix of a site: "wp_" unless an imported site used another one.
@@ -75,6 +75,7 @@ ensure_db() {
     cid="$(db_cid || true)"
     if [[ -z "${cid}" ]]; then
         wp_env
+        pull_missing_images "${MARIADB_IMAGE}"
         compose_check_ports "${PLUGIN_DIR}/mariadb.yaml"
         db_compose up -d --wait >/dev/null
         log "wordpress: MariaDB started."
@@ -130,6 +131,7 @@ bring_up_site() {
     WP_TABLE_PREFIX="${WP_TABLE_PREFIX:-wp_}"
     settings_save "${sdir}/settings.env" WP_HOST WP_TABLE_PREFIX
     wp_env
+    pull_missing_images "${WORDPRESS_IMAGE}"
     WP_SITE="${site}" WP_SITE_DIR="${sdir}" WP_DB_NAME="$(db_name "${site}")" compose_check_ports "${PLUGIN_DIR}/site.yaml"
     site_compose "${site}" up -d --wait >/dev/null
     if [[ -n "${WP_HOST}" ]]; then
@@ -392,11 +394,10 @@ case "${1:-}" in
         if [[ -n "${2:-}" ]]; then
             log "  - stop and delete the container of the site '${2}'"
             log "  - delete its database ($(db_name "${2}")) and its database user (the dump is in the final backup)"
-            log "  - unpublish its route (wp-${2}) and move its files to the removed folder"
+            log "  - unpublish its route (wp-${2})"
         else
             log "  - stop and delete every WordPress site: $(list_sites | tr '\n' ' ')and the shared MariaDB"
             log "  - unpublish their routes"
-            log "  - move all the files (including the MariaDB data) to the removed folder"
         fi
         ;;
     remove)
@@ -431,9 +432,10 @@ case "${1:-}" in
         WP_RUN_UID="$(stat -c %u "${SITES_DIR}/${site}/html" 2>/dev/null || stat -f %u "${SITES_DIR}/${site}/html")"
         WP_RUN_GID="$(stat -c %g "${SITES_DIR}/${site}/html" 2>/dev/null || stat -f %g "${SITES_DIR}/${site}/html")"
         export WP_RUN_UID WP_RUN_GID
+        pull_missing_images "${WORDPRESS_CLI_IMAGE}"
         wp_flags=()
         [[ -t 0 ]] || wp_flags=(-T)
-        site_compose "${site}" --progress quiet --profile cli run --rm ${wp_flags[@]+"${wp_flags[@]}"} cli wp "$@"
+        site_compose "${site}" --profile cli run --rm ${wp_flags[@]+"${wp_flags[@]}"} cli wp "$@"
         ;;
     import)
         # vps-platform plugin run wordpress import SITE DUMP ARCHIVE [--replace]

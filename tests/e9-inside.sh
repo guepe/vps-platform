@@ -132,6 +132,7 @@ echo "last words" >"${APPS}/hello/data.txt"
 out="$("${P}" remove hello 2>&1)"
 has "without --confirm the plan is shown" "${out}" "Nothing was changed"
 has "with the exact command to run" "${out}" "vps-platform remove hello --confirm hello"
+if [[ "$(grep -c 'nothing is deleted' <<<"${out}")" == 1 ]]; then pass "the plan says once where the files go"; else fail "plan repeats itself: ${out}"; fi
 ok "and nothing moved" test -d "${APPS}/hello"
 out="$("${P}" remove hello --confirm nope 2>&1)"
 has "a wrong confirmation word changes nothing" "${out}" "Nothing was changed"

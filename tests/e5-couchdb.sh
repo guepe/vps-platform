@@ -9,6 +9,7 @@ fail() { printf 'FAIL  %s\n' "$*" >&2; exit 1; }
 # has NAME TEXT PATTERN: pass when TEXT contains PATTERN
 # ok NAME COMMAND...: pass when the command succeeds
 ok() { local n="$1"; shift; if "$@"; then pass "${n}"; else fail "${n}"; fi; }
+lacks() { if [[ "$2" == *"$3"* ]]; then fail "$1"; else pass "$1"; fi; }
 has() { if [[ "$2" == *"$3"* ]]; then pass "$1"; else fail "$1 (got: $2)"; fi; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vps-couchdb.XXXXXX")"
@@ -84,7 +85,8 @@ orig_id="$(docker image inspect couchdb:3 --format '{{.Id}}')"
 printf 'FROM couchdb:3\nLABEL vps.test=update\n' | docker build -q -t couchdb:3 - >/dev/null
 new_id="$(docker image inspect couchdb:3 --format '{{.Id}}')"
 has "a newer image is reported as behind" "$("${PLUGIN}" outdated)" "couchdb:3 ${orig_id}"
-"${PLUGIN}" update >/dev/null 2>&1 || fail "update failed"
+out="$("${PLUGIN}" update 2>&1)" || fail "update failed: ${out}"
+lacks "update prints no Compose progress lines" "${out}" " Container "
 cid="$(docker ps -q --filter label=com.docker.compose.project=vps-platform-couchdb)"
 has "CouchDB now runs the new image" "$(docker inspect "${cid}" --format '{{.Image}}')" "${new_id}"
 has "the data survived the update" "$(curl_couch GET /vps_test/sample)" hello
@@ -94,7 +96,7 @@ docker tag "${orig_id}" couchdb:3
 # Removal: the container goes, the data and settings are moved, nothing is deleted.
 export REMOVED_DIR="${WORK}/removed"
 mkdir -p "${REMOVED_DIR}"
-has "the plan says what will happen" "$("${PLUGIN}" remove-plan)" "move its data"
+has "the plan says what will happen" "$("${PLUGIN}" remove-plan)" "stop and delete the CouchDB container"
 "${PLUGIN}" remove >/dev/null 2>&1 || fail "remove failed"
 has "no CouchDB container is left" "$(docker ps -aq --filter label=com.docker.compose.project=vps-platform-couchdb | wc -l | tr -d ' ')" 0
 ok "the app directory is gone" test ! -d "${APP_DIR}"

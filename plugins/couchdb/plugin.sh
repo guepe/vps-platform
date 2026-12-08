@@ -17,7 +17,7 @@ PROJECT="vps-platform-couchdb"
 compose() {
     COUCHDB_DIR="${APP_DIR}" COUCHDB_UID="$(id -u)" COUCHDB_GID="$(id -g)" \
         COUCHDB_NETWORK="${PROXY_NETWORK}" \
-        docker compose --project-name "${PROJECT}" -f "${PLUGIN_DIR}/compose.yaml" "$@"
+        docker compose --project-name "${PROJECT}" -f "${PLUGIN_DIR}/compose.yaml" --progress quiet "$@"
 }
 
 load_settings() {
@@ -55,6 +55,7 @@ case "${1:-}" in
         settings_save "${SETTINGS}" COUCHDB_USER COUCHDB_PASSWORD COUCHDB_ADDRESS COUCHDB_IMAGE
         (umask 077 && mkdir -p "${APP_DIR}/data" "${APP_DIR}/local.d")
         write_admin_ini
+        pull_missing_images "${COUCHDB_IMAGE}"
         COUCHDB_DIR="${APP_DIR}" COUCHDB_UID="$(id -u)" COUCHDB_GID="$(id -g)" \
             COUCHDB_NETWORK="${PROXY_NETWORK}" \
             compose_check_ports "${PLUGIN_DIR}/compose.yaml" "${SETTINGS}"
@@ -87,7 +88,6 @@ case "${1:-}" in
         ;;
     remove-plan)
         log "  - stop and delete the CouchDB container"
-        log "  - move its data, its settings and its administrator account to the removed folder"
         ;;
     remove)
         [[ -n "${REMOVED_DIR:-}" ]] || die "couchdb: REMOVED_DIR is missing."

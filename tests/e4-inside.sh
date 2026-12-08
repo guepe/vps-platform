@@ -18,9 +18,14 @@ init_ensure_docker >/dev/null 2>&1
 REAL_DOCKER="$(command -v docker)"
 cat >/usr/local/bin/docker <<STUB
 #!/bin/bash
-if [[ "\$1" == compose ]] && [[ "\$2" =~ ^(up|down|exec|ps)\$ ]]; then
-    echo "\$2" >>/tmp/docker-calls
-    case "\$2" in
+if [[ "\$1" == compose ]]; then
+    args=("\${@:2}")
+    [[ "\${args[0]:-}" == --progress ]] && args=("\${args[@]:2}")
+    sub="\${args[0]:-}"
+fi
+if [[ "\$1" == compose ]] && [[ "\${sub}" =~ ^(up|down|exec|ps)\$ ]]; then
+    echo "\${sub}" >>/tmp/docker-calls
+    case "\${sub}" in
         up) touch /tmp/caddy-running ;;
         down) rm -f /tmp/caddy-running ;;
         ps) [[ -f /tmp/caddy-running ]] && echo abc123 || true ;;

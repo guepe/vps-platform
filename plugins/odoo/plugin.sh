@@ -116,7 +116,7 @@ ensure_image() {
     fi
     log "odoo: image ${ODOO_RUN_IMAGE} built."
 }
-compose() { odoo_env; docker compose --project-name "${PROJECT}" -f "${PLUGIN_DIR}/compose.yaml" "$@"; }
+compose() { odoo_env; docker compose --project-name "${PROJECT}" -f "${PLUGIN_DIR}/compose.yaml" --progress quiet "$@"; }
 service_cid() { compose ps -q "$1" 2>/dev/null; }
 rand() { head -c 32 /dev/urandom | base64 | tr -d '/+=\n'; }
 load_settings() {
@@ -195,6 +195,8 @@ case "${1:-}" in
         mv "${APP_DIR}/odoo.conf.tmp" "${APP_DIR}/odoo.conf"
         odoo_env
         ensure_image
+        pull_missing_images "${POSTGRES_IMAGE}"
+        [[ -f "${IMAGE_DIR}/Dockerfile" ]] || pull_missing_images "${ODOO_IMAGE}"
         compose_check_ports "${PLUGIN_DIR}/compose.yaml"
         compose up -d --wait postgres >/dev/null
         if [[ "${restoring}" -eq 1 ]]; then
@@ -288,7 +290,6 @@ case "${1:-}" in
         log "  - stop and delete the Odoo and PostgreSQL containers"
         log "  - delete the PostgreSQL volume (the databases are in the final backup)"
         log "  - unpublish the public route of Odoo, if any"
-        log "  - move the filestore, the addons, the image recipe and the settings to the removed folder"
         ;;
     remove)
         [[ -n "${REMOVED_DIR:-}" ]] || die "odoo: REMOVED_DIR is missing."
