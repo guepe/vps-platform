@@ -107,6 +107,23 @@ bin/vps-platform backup inventory wordpress   # sites, hôtes, bases de l’inst
 
 Le test de restauration importe chaque dump restauré dans une MariaDB jetable sans réseau et indique, pour chaque site, les tables et l’adresse relues.
 
+## 7. Odoo
+
+```bash
+bin/vps-platform plugin install odoo [HOTE]
+bin/vps-platform plugin status odoo
+```
+
+Cette commande installe un Odoo neuf (image `odoo:19.0`) avec son propre PostgreSQL (`postgres:16`). Il est privé (`127.0.0.1:8069`, modifiable avec `ODOO_ADDRESS` dans `apps/odoo/settings.env`) ; donnez un `HOTE` pour le publier par Caddy (HTTPS). Ouvrez l’adresse et créez la base dans le navigateur avec le **mot de passe maître** généré par `install` dans `apps/odoo/settings.env` (jamais affiché). Relancer `install` conserve les mots de passe, les bases et les fichiers.
+
+Pour empêcher de créer, dupliquer, supprimer ou télécharger des bases depuis le navigateur une fois la vôtre créée, mettez `ODOO_LIST_DB=no` dans `apps/odoo/settings.env` et relancez `install` (Odoo redémarre ; la page du gestionnaire reste visible mais ses opérations sont refusées).
+
+Vos propres addons vont dans `apps/odoo/addons` ; le filestore est dans `apps/odoo/filestore`. PostgreSQL n’a aucun port publié et garde ses données dans un volume Docker.
+
+**Sauvegarde.** Les fichiers vivants de PostgreSQL ne sont jamais copiés. Avant chaque sauvegarde, le plugin écrit un dump cohérent par base (`apps/odoo/dumps/BASE.dump`), puis la plateforme enregistre les dumps, le filestore, les addons, les réglages et `inventory.txt` (bases, hôte, versions d’Odoo et de PostgreSQL, commits des addons). Si un dump échoue, Odoo n’est pas sauvegardé cette nuit-là et `backup run` le signale. `backup inventory odoo` affiche l’inventaire de l’instantané le plus récent, lu depuis le dépôt. Le test de restauration charge chaque dump dans un PostgreSQL jetable sans réseau et indique les utilisateurs, partenaires, modules installés et la société relus.
+
+La migration d’un Odoo existant et sa reprise depuis des sauvegardes restent dans `odoo-vps`.
+
 ## Paramètres
 
 | Variable | Valeur par défaut | Rôle |
@@ -117,6 +134,8 @@ Le test de restauration importe chaque dump restauré dans une MariaDB jetable s
 Utilisez les mêmes valeurs pour `init` et `status`.
 
 ## Répétition
+
+`tests/e7-odoo.sh` fait de même pour Odoo (créer une base, se connecter, redémarrer, dump, restauration).
 
 `tests/e6-wordpress.sh` fait de même pour deux sites WordPress sur une MariaDB.
 

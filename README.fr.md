@@ -11,7 +11,7 @@ Le premier lot livre un socle utilisable avec zéro application installée. Suiv
 - `init` prépare le compte Linux d’exploitation, Docker Compose et les répertoires de la plateforme.
 - `status` indique à l’opérateur si le socle est prêt.
 
-CouchDB et WordPress sont les premiers plugins ; Odoo est prévu. [Lire le plan et les critères de validation.](PLAN.fr.md)
+CouchDB, WordPress et Odoo sont les plugins intégrés. [Lire le plan et les critères de validation.](PLAN.fr.md)
 
 [Guide des plugins](PLUGINS.fr.md) · [Décisions et reprise du projet](HANDOFF.fr.md)
 

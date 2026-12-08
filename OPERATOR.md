@@ -107,6 +107,23 @@ bin/vps-platform backup inventory wordpress   # sites, hosts, databases in the l
 
 The restore test imports each restored dump into a throwaway MariaDB with no network and reports the tables and the address it read back for every site.
 
+## 7. Odoo
+
+```bash
+bin/vps-platform plugin install odoo [HOST]
+bin/vps-platform plugin status odoo
+```
+
+This installs a fresh Odoo (image `odoo:19.0`) with its own PostgreSQL (`postgres:16`). It is private (`127.0.0.1:8069`, change it with `ODOO_ADDRESS` in `apps/odoo/settings.env`); give a `HOST` to publish it through Caddy (HTTPS). Open the address and create the database in the browser with the **master password** that `install` generated in `apps/odoo/settings.env` (never printed). Running `install` again keeps the passwords, the databases and the files.
+
+To stop anyone creating, copying, dropping or downloading databases from the browser once yours exists, set `ODOO_LIST_DB=no` in `apps/odoo/settings.env` and run `install` again (Odoo restarts; the manager page stays visible but its operations are refused).
+
+Your own addons go in `apps/odoo/addons`; the filestore is in `apps/odoo/filestore`. PostgreSQL has no published port and keeps its data in a Docker volume.
+
+**Backup.** PostgreSQL's live files are never copied. Before each backup the plugin writes one consistent dump per database (`apps/odoo/dumps/DATABASE.dump`), then the platform saves the dumps, the filestore, the addons, the settings and `inventory.txt` (databases, host, Odoo and PostgreSQL versions, addon commits). If a dump fails, Odoo is not saved that night and `backup run` reports it. `backup inventory odoo` shows the inventory of the latest snapshot, read from the repository. The restore test loads each dump into a throwaway PostgreSQL with no network and reports the users, partners, installed modules and company it read back.
+
+Migrating an existing Odoo and recovering one from backups stay in `odoo-vps`.
+
 ## Settings
 
 | Variable | Default | Purpose |
@@ -117,6 +134,8 @@ The restore test imports each restored dump into a throwaway MariaDB with no net
 Use the same values for `init` and `status`.
 
 ## Rehearsal
+
+`tests/e7-odoo.sh` does the same for Odoo (create a database, sign in, restart, dump, restore).
 
 `tests/e6-wordpress.sh` does the same for two WordPress sites on one MariaDB.
 
