@@ -101,6 +101,23 @@ The first site also starts the shared MariaDB. Each further site reuses it with 
 
 MariaDB has no published port: only the sites reach it, on a private network.
 
+**Import an existing site.** Bring a site from another host: its database dump and its files.
+
+```bash
+vps-platform plugin install wordpress SITE HOST        # an empty site first
+vps-platform plugin run wordpress import SITE export.sql.gz site.tar.gz
+vps-platform plugin run wordpress wp SITE search-replace 'https://old.example' 'https://new.example' --skip-columns=guid
+```
+
+The dump can be plain, `.gz`, `.bz2` or `.xz`, and so can the tar archive (zip is refused: convert it to tar). The formats are checked from the file contents, **before** anything is touched: a file that is not SQL, not a tar or a zip never empties a database. The import then:
+
+- detects the **table prefix** of the dump (`wp_`, `xyz_`...) and keeps it in the site's settings, so backups and recoveries use it too;
+- loads the database as the **site's own database user**, without the `CREATE DATABASE`, `USE` and `DEFINER` clauses of the old host;
+- takes a **complete site** (WordPress core, plugins, themes, uploads) from the archive, found even inside a folder such as `public_html/`, but keeps this platform's `wp-config.php`, so the old host's database credentials never arrive. If the archive has only a `wp-content` folder, only that is replaced;
+- warns about old-host paths in `.htaccess` and `.user.ini`.
+
+A site that already has data is **refused** unless you add `--replace`. Even then nothing is lost: the current database and files are kept in `apps/wordpress/import-previous/SITE-DATE/` (delete it when you no longer need it), and if the database import fails the previous database is put back. The site is stopped while it imports, and the next backup includes the imported site. Change the address afterwards with the `search-replace` command above (try it with `--dry-run` first).
+
 **WP-CLI.** Run any WP-CLI command on one site:
 
 ```bash

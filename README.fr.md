@@ -66,7 +66,7 @@ Le script d’installation ne fait que télécharger la plateforme et lier la co
     </td>
     <td width="50%" valign="top">
       <b>Des plugins, un par application</b><br>
-      CouchDB, WordPress (autant de sites que voulu sur une MariaDB) et Odoo. Chaque plugin génère ses propres identifiants et dit quoi sauvegarder et comment vérifier une restauration.
+      CouchDB, WordPress (autant de sites que voulu sur une MariaDB, avec import d’un site existant) et Odoo. Chaque plugin génère ses propres identifiants et dit quoi sauvegarder et comment vérifier une restauration.
     </td>
   </tr>
   <tr>
@@ -117,7 +117,7 @@ Le script d’installation ne fait que télécharger la plateforme et lier la co
 |---|---|
 | `init` | Prépare le VPS : compte opérateur, clé SSH, Docker, Restic, répertoires, réseau (sudo) |
 | `status` | Vérifie que la plateforme est prête |
-| `plugin list \| install NOM [ARGS] \| status NOM \| run NOM COMMANDE` | Ajoute, inspecte ou pilote une application (par exemple `run wordpress wp SITE plugin list`) |
+| `plugin list \| install NOM [ARGS] \| status NOM \| run NOM COMMANDE` | Ajoute, inspecte ou pilote une application (par exemple `run wordpress wp SITE plugin list`, `run wordpress import SITE dump.sql.gz site.tar.gz`) |
 | `caddy publish \| unpublish \| status` | Gère les routes HTTPS publiques |
 | `monitor run \| status \| setup \| test \| schedule` | Contrôle tout, n’alerte qu’aux changements, compte rendu quotidien, Telegram facultatif |
 | `restore [--list] [--app NOM]` | Reconstruit les applications depuis le dépôt sur un nouveau serveur |

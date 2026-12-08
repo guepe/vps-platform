@@ -66,7 +66,7 @@ The install script only downloads the platform and links the command; it never t
     </td>
     <td width="50%" valign="top">
       <b>Plugins, one per application</b><br>
-      CouchDB, WordPress (any number of sites on one MariaDB) and Odoo. Each plugin generates its own credentials and says what to back up and how to check a restore.
+      CouchDB, WordPress (any number of sites on one MariaDB, with import of an existing site) and Odoo. Each plugin generates its own credentials and says what to back up and how to check a restore.
     </td>
   </tr>
   <tr>
@@ -117,7 +117,7 @@ The install script only downloads the platform and links the command; it never t
 |---|---|
 | `init` | Prepare the VPS: operator account, SSH key, Docker, Restic, directories, network (sudo) |
 | `status` | Check that the platform is ready |
-| `plugin list \| install NAME [ARGS] \| status NAME \| run NAME COMMAND` | Add, inspect or drive an application (for example `run wordpress wp SITE plugin list`) |
+| `plugin list \| install NAME [ARGS] \| status NAME \| run NAME COMMAND` | Add, inspect or drive an application (for example `run wordpress wp SITE plugin list`, `run wordpress import SITE dump.sql.gz site.tar.gz`) |
 | `caddy publish \| unpublish \| status` | Manage public HTTPS routes |
 | `monitor run \| status \| setup \| test \| schedule` | Check everything, alert only on changes, daily report, optional Telegram |
 | `restore [--list] [--app NAME]` | Rebuild applications from the repository on a new server |

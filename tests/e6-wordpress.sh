@@ -23,7 +23,7 @@ mkdir -p "${PLATFORM_DIR}/apps" "${RESTORE_DIR}"
 
 cleanup() {
     local s
-    for s in alpha beta; do
+    for s in alpha beta gamma; do
         docker rm -f "vps-platform-wp-${s}-wordpress-1" >/dev/null 2>&1 || true
     done
     docker rm -f vps-platform-wordpress-db-mariadb-1 "${RESTORE_PROJECT}-mariadb" >/dev/null 2>&1 || true
@@ -130,3 +130,98 @@ if "${PLUGIN}" prepare-backup >/dev/null 2>&1; then fail "prepare-backup succeed
 rc=0
 "${PLUGIN}" bogus 2>/dev/null || rc=$?
 has "unknown command exits 64" "${rc}" 64
+
+# ---------------------------------------------------------------------------
+# Import: replace a site's database and files with those of an existing site.
+# The "foreign" site is alpha, dressed as another host's export: other table prefix,
+# its own wp-config.php, a marker file, wrapped in public_html/.
+# ---------------------------------------------------------------------------
+docker start vps-platform-wordpress-db-mariadb-1 >/dev/null
+for _ in $(seq 1 30); do
+    [[ "$(docker inspect --format '{{.State.Health.Status}}' vps-platform-wordpress-db-mariadb-1)" == healthy ]] && break
+    sleep 2
+done
+"${PLUGIN}" install gamma >/dev/null 2>&1
+has "a new site has no tables yet" "$(root_sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='wp_gamma'")" 0
+
+F="${WORK}/foreign"
+mkdir -p "${F}/public_html"
+cp -a "${APP_DIR}/sites/alpha/html/." "${F}/public_html/"
+echo "from the old host" >"${F}/public_html/marker.txt"
+printf '<?php\ndefine("DB_PASSWORD", "FOREIGN_SECRET");\n' >"${F}/public_html/wp-config.php"
+tar -czf "${F}/site.tar.gz" -C "${F}" public_html
+docker exec vps-platform-wordpress-db-mariadb-1 sh -c 'MYSQL_PWD="$(cat /run/secrets/mariadb_root_password)" exec mariadb-dump -uroot --single-transaction wp_alpha' |
+    sed 's/wp_/xyz_/g' >"${F}/dump.sql"
+gzip -c "${F}/dump.sql" >"${F}/dump.sql.gz"
+gamma_tables() { root_sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='wp_gamma'"; }
+
+echo "-- bad files are refused before anything is touched"
+printf 'PK\003\004zip' >"${F}/site.zip"
+out="$("${PLUGIN}" import gamma "${F}/dump.sql.gz" "${F}/site.zip" 2>&1 || true)"
+has "a zip archive is refused" "${out}" "zip is not supported"
+printf '\0\0\0\0binary' >"${F}/binary.sql"
+out="$("${PLUGIN}" import gamma "${F}/binary.sql" "${F}/site.tar.gz" 2>&1 || true)"
+has "a binary file is not taken for a dump" "${out}" "does not look like an SQL dump"
+echo "just text" >"${F}/notes.txt"
+out="$("${PLUGIN}" import gamma "${F}/dump.sql" "${F}/notes.txt" 2>&1 || true)"
+has "a file that is not a tar is refused" "${out}" "not a tar archive"
+out="$("${PLUGIN}" import nosuch "${F}/dump.sql" "${F}/site.tar.gz" 2>&1 || true)"
+has "an unknown site is refused" "${out}" "no site named"
+out="$("${PLUGIN}" import gamma "${F}/dump.sql" 2>&1 || true)"
+has "missing arguments are explained" "${out}" "usage"
+has "the site was not touched by any of them" "$(gamma_tables)" 0
+
+echo "-- a complete import: gzip dump, gzip archive, other prefix"
+out="$("${PLUGIN}" import gamma "${F}/dump.sql.gz" "${F}/site.tar.gz" 2>&1)" || fail "import failed: ${out}"
+has "the table prefix of the dump is detected" "${out}" "table prefix of the dump: xyz_"
+has "the archive is recognised as a complete site" "${out}" "complete site found"
+has "the prefix is kept in the site's settings" "$(cat "${APP_DIR}/sites/gamma/settings.env")" "WP_TABLE_PREFIX=xyz_"
+has "the tables arrived with their prefix" "$(as_site gamma 'SHOW TABLES FROM wp_gamma')" xyz_options
+has "WordPress reads the imported content through the new prefix" "$("${PLUGIN}" wp gamma option get blogname 2>/dev/null)" Alpha
+ok "the old host's files arrived" test -f "${APP_DIR}/sites/gamma/html/marker.txt"
+if grep -q FOREIGN_SECRET "${APP_DIR}/sites/gamma/html/wp-config.php"; then fail "the old host's wp-config.php replaced the platform's"; else pass "the platform's wp-config.php was kept, not the old host's"; fi
+ok "the site runs after the import" test -n "$(docker ps -q --filter name=vps-platform-wp-gamma-wordpress)"
+ok "the imported database is read by the site user only (not root's)" test "$(as_site gamma 'SELECT 1')" = 1
+
+echo "-- importing again over data needs --replace"
+out="$("${PLUGIN}" import gamma "${F}/dump.sql" "${F}/site.tar.gz" 2>&1 || true)"
+has "a site with data is not overwritten without --replace" "${out}" "already has data"
+
+echo "-- a failing import puts the previous database back"
+{ cat "${F}/dump.sql"; printf '\nTHIS IS NOT SQL;\n'; } >"${F}/broken.sql"
+out="$("${PLUGIN}" import gamma "${F}/broken.sql" "${F}/site.tar.gz" --replace 2>&1 || true)"
+has "the failure is reported" "${out}" "import failed"
+has "the previous database was put back" "${out}" "previous database was put back"
+has "the site still has its content" "$("${PLUGIN}" wp gamma option get blogname 2>/dev/null)" Alpha
+ok "the site runs again" test -n "$(docker ps -q --filter name=vps-platform-wp-gamma-wordpress)"
+
+echo "-- replace: bzip2 archive, plain dump; what was there is kept aside"
+echo "second version" >"${F}/public_html/marker2.txt"
+tar -cjf "${F}/site.tar.bz2" -C "${F}" public_html
+out="$("${PLUGIN}" import gamma "${F}/dump.sql" "${F}/site.tar.bz2" --replace 2>&1)" || fail "replace failed: ${out}"
+has "a bzip2 archive is read" "${out}" "bzip2"
+ok "the new files are there" test -f "${APP_DIR}/sites/gamma/html/marker2.txt"
+ok "the previous files were moved aside, not deleted" test -f "$(find "${APP_DIR}/import-previous" -name marker.txt -path '*/html/*' | head -n 1)"
+ok "the previous database was saved" test -s "$(find "${APP_DIR}/import-previous" -name db.sql | head -n 1)"
+has "the import tells where the previous copy is" "${out}" "import-previous"
+
+echo "-- an archive with only wp-content"
+mkdir -p "${F}/wpc/wp-content/uploads"
+echo "uploaded" >"${F}/wpc/wp-content/uploads/hello.txt"
+tar -czf "${F}/content.tar.gz" -C "${F}/wpc" wp-content
+out="$("${PLUGIN}" import gamma "${F}/dump.sql" "${F}/content.tar.gz" --replace 2>&1)" || fail "content import failed: ${out}"
+has "only wp-content is recognised" "${out}" "only wp-content found"
+ok "the uploads arrived" test -f "${APP_DIR}/sites/gamma/html/wp-content/uploads/hello.txt"
+ok "WordPress itself was kept" test -f "${APP_DIR}/sites/gamma/html/wp-includes/version.php"
+
+echo "-- the imported site backs up and restores with its own prefix"
+"${PLUGIN}" prepare-backup >/dev/null 2>&1
+paths="$("${PLUGIN}" backup-paths)"
+rm -rf "${WORK}/snapshot2"
+mkdir -p "${WORK}/snapshot2"
+while IFS= read -r p; do tar -C / -cf - "${p#/}" | tar -C "${WORK}/snapshot2" -xf -; done <<<"${paths}"
+export RESTORED_APP_DIR="${WORK}/snapshot2${APP_DIR}"
+out="$("${PLUGIN}" verify-restore 2>&1)" || fail "verify-restore failed: ${out}"
+has "the restore check reads the imported site through its prefix" "${out}" "gamma: "
+has "and finds its address" "$(grep 'gamma:' <<<"${out}")" "siteurl"
+ok "import leaves no temporary directory" test -z "$(find "${APP_DIR}" -maxdepth 1 -name 'import-tmp.*' -print -quit)"

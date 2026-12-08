@@ -18,7 +18,7 @@ SETTINGS="${APP_DIR}/settings.env"
 SITES_DIR="${APP_DIR}/sites"
 DB_NETWORK="${WP_DB_NETWORK_NAME:-vps-platform-wordpress-db}"
 KEYS="MARIADB_IMAGE WORDPRESS_IMAGE WORDPRESS_CLI_IMAGE"
-SITE_KEYS="WP_HOST"
+SITE_KEYS="WP_HOST WP_TABLE_PREFIX"
 
 wp_env() {
     export WP_UID WP_GID WP_APP_DIR="${APP_DIR}" WP_DB_NETWORK="${DB_NETWORK}" \
@@ -31,10 +31,16 @@ site_compose() { # SITE ARGS...
     local site="$1"
     shift
     wp_env
-    WP_SITE="${site}" WP_SITE_DIR="${SITES_DIR}/${site}" WP_DB_NAME="$(db_name "${site}")" \
+    WP_SITE="${site}" WP_SITE_DIR="${SITES_DIR}/${site}" WP_DB_NAME="$(db_name "${site}")" WP_TABLE_PREFIX="$(site_prefix "${site}")" \
         docker compose --project-name "vps-platform-wp-${site}" -f "${PLUGIN_DIR}/site.yaml" "$@"
 }
 db_name() { printf 'wp_%s' "${1//-/_}"; }
+# The table prefix of a site: "wp_" unless an imported site used another one.
+site_prefix() {
+    local WP_HOST="" WP_TABLE_PREFIX=""
+    [[ ! -f "${SITES_DIR}/$1/settings.env" ]] || settings_load "${SITES_DIR}/$1/settings.env" "${SITE_KEYS}"
+    printf '%s' "${WP_TABLE_PREFIX:-wp_}"
+}
 db_cid() { db_compose ps -q mariadb 2>/dev/null; }
 # Run the MariaDB client as root in the container; the password never leaves the container.
 db_root() { docker exec -i "$(db_cid)" sh -c 'MYSQL_PWD="$(cat /run/secrets/mariadb_root_password)" exec mariadb -uroot "$@"' sh "$@"; }
@@ -116,9 +122,11 @@ bring_up_site() {
     fi
     create_db_user "${site}"
     [[ "${restoring}" -eq 0 ]] || import_dump "${site}"
-    WP_HOST="${host}"
-    if [[ -z "${host}" && -f "${sdir}/settings.env" ]]; then settings_load "${sdir}/settings.env" "${SITE_KEYS}"; fi
-    settings_save "${sdir}/settings.env" WP_HOST
+    WP_HOST="" WP_TABLE_PREFIX=""
+    if [[ -f "${sdir}/settings.env" ]]; then settings_load "${sdir}/settings.env" "${SITE_KEYS}"; fi
+    [[ -z "${host}" ]] || WP_HOST="${host}"
+    WP_TABLE_PREFIX="${WP_TABLE_PREFIX:-wp_}"
+    settings_save "${sdir}/settings.env" WP_HOST WP_TABLE_PREFIX
     wp_env
     WP_SITE="${site}" WP_SITE_DIR="${sdir}" WP_DB_NAME="$(db_name "${site}")" compose_check_ports "${PLUGIN_DIR}/site.yaml"
     site_compose "${site}" up -d --wait >/dev/null
@@ -132,6 +140,140 @@ bring_up_site() {
     else
         log "wordpress: ${site}: running, with no public route yet. Add one: plugin install wordpress ${site} HOST"
     fi
+}
+
+# --- import: replace a site's database and files with those of an existing site ---
+
+# decompressor FILE: the command that reads FILE, chosen from its first bytes, not its extension.
+decompressor() {
+    local magic command
+    magic="$(head -c 6 "$1" | od -An -tx1 | tr -d ' \n')"
+    case "${magic}" in
+        1f8b*) command="gzip -dc" ;;
+        425a68*) command="bzip2 -dc" ;;
+        fd377a585a00*) command="xz -dc" ;;
+        504b0304*) die "$1: zip is not supported. Convert it: unzip site.zip -d site && tar -czf site.tar.gz -C site ." ;;
+        *) command="cat" ;;
+    esac
+    command -v "${command%% *}" >/dev/null || die "$1: ${command%% *} is missing on this server (apt install ${command%% *})."
+    printf '%s' "${command}"
+}
+
+# import_site SITE DUMP ARCHIVE REPLACE
+# The backticks in the sed and grep patterns are literal SQL identifiers.
+# shellcheck disable=SC2016
+import_site() {
+    local site="$1" dump="$2" archive="$3" replace="$4"
+    local sdir="${SITES_DIR}/${site}" db password cmd tables prefix tmp prev src version signature
+    local reader=() areader=()
+    valid_site "${site}" || die "invalid site name '${site}'."
+    [[ -d "${sdir}/html" ]] || die "wordpress: no site named '${site}'. Create it first: plugin install wordpress ${site} [HOST]"
+    [[ -f "${dump}" ]] || die "dump not found: ${dump}"
+    [[ -f "${archive}" ]] || die "archive not found: ${archive}"
+    db="$(db_name "${site}")"
+
+    # Formats are checked BEFORE anything is touched: an unreadable file must never empty a database.
+    cmd="$(decompressor "${dump}")" || exit 1
+    read -ra reader <<<"${cmd}"
+    cmd="$(decompressor "${archive}")" || exit 1
+    read -ra areader <<<"${cmd}"
+    signature="$({ "${reader[@]}" "${dump}" 2>/dev/null || true; } | head -c 4096 | tr -dc '\0' | wc -c | tr -d ' ')"
+    [[ "${signature}" == 0 ]] || die "${dump} does not look like an SQL dump (binary content after decompression)."
+    signature="$({ "${areader[@]}" "${archive}" 2>/dev/null || true; } | head -c 263 | tail -c 6 | tr -d '\0 ')"
+    [[ "${signature}" == ustar ]] || die "${archive} is not a tar archive (.tar, .tar.gz, .tar.bz2 or .tar.xz)."
+    log "wordpress: ${site}: formats recognised (dump: ${reader[*]}, archive: ${areader[*]})."
+
+    load_main
+    [[ -n "$(db_cid || true)" ]] || die "wordpress: MariaDB is not running."
+    tables="$(db_root -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='${db}'" </dev/null)"
+    if [[ "${tables}" != 0 && "${replace}" -ne 1 ]]; then
+        die "wordpress: ${site} already has data (${tables} tables). Add --replace to replace its database and files; a copy of the current ones is kept."
+    fi
+
+    # The table prefix must be the one of the original site.
+    prefix="$({ "${reader[@]}" "${dump}" | grep -m1 -oE 'CREATE TABLE `[A-Za-z0-9_]*options`' | sed -E 's/CREATE TABLE `(.*)options`/\1/'; } || true)"
+    if [[ -n "${prefix}" ]]; then
+        log "wordpress: ${site}: table prefix of the dump: ${prefix}"
+    else
+        prefix="$(site_prefix "${site}")"
+        log "wordpress: ${site}: no table prefix found in the dump, keeping ${prefix}"
+    fi
+    if { "${reader[@]}" "${dump}" | grep -qiE 'ENGINE=(MyISAM|Aria)'; } 2>/dev/null; then
+        log "wordpress: ${site}: warning: the dump has non-transactional tables (MyISAM or Aria)."
+    fi
+
+    # Files: extract first, so a bad archive fails before the site is touched.
+    tmp="$(mktemp -d "${APP_DIR}/import-tmp.XXXXXX")"
+    # Expanded now: tmp is local to this function and gone when the trap fires.
+    # shellcheck disable=SC2064
+    trap "rm -rf '${tmp}'" EXIT
+    "${areader[@]}" "${archive}" | tar -xf - -C "${tmp}"
+    version="$(find "${tmp}" -maxdepth 4 -path '*/wp-includes/version.php' | head -n 1)"
+    if [[ -n "${version}" ]]; then
+        src="$(dirname "$(dirname "${version}")")"
+        log "wordpress: ${site}: complete site found in the archive (${src#"${tmp}"})."
+    else
+        src="$(find "${tmp}" -maxdepth 3 -type d -name wp-content | head -n 1)"
+        if [[ -z "${src}" && ( -d "${tmp}/plugins" || -d "${tmp}/themes" || -d "${tmp}/uploads" ) ]]; then src="${tmp}"; fi
+        [[ -n "${src}" ]] || die "${archive} holds neither a WordPress site nor a wp-content folder."
+        log "wordpress: ${site}: only wp-content found in the archive (${src#"${tmp}"})."
+    fi
+
+    prev="${APP_DIR}/import-previous/${site}-$(date -u +%Y%m%dT%H%M%SZ)"
+    (umask 077 && mkdir -p "${prev}")
+    log "wordpress: ${site}: stopping the site during the import."
+    site_compose "${site}" stop wordpress >/dev/null 2>&1 || true
+    if [[ "${tables}" != 0 ]]; then
+        (umask 077 && db_root_dump --single-transaction --quick --routines --events --triggers --default-character-set=utf8mb4 "${db}" </dev/null >"${prev}/db.sql")
+        log "wordpress: ${site}: current database saved in ${prev}/db.sql"
+    fi
+
+    # Database: recreated empty, loaded as the site's own user (the dump can only act on its database).
+    # CREATE DATABASE / USE lines and DEFINER clauses of the old host are removed.
+    db_root <<SQL
+DROP DATABASE IF EXISTS \`${db}\`;
+SQL
+    create_db_user "${site}"
+    password="$(cat "${sdir}/db_password")"
+    log "wordpress: ${site}: importing the database."
+    if ! { "${reader[@]}" "${dump}" | sed -E -e '/^(CREATE DATABASE|USE) /d' -e 's/DEFINER=`[^`]*`@`[^`]*`//g' |
+        MYSQL_PWD="${password}" docker exec -i -e MYSQL_PWD "$(db_cid)" mariadb -u"${db}" "${db}"; }; then
+        log "wordpress: ${site}: the database import failed."
+        db_root <<SQL
+DROP DATABASE IF EXISTS \`${db}\`;
+SQL
+        create_db_user "${site}"
+        if [[ -s "${prev}/db.sql" ]]; then
+            db_root "${db}" <"${prev}/db.sql" && log "wordpress: ${site}: the previous database was put back."
+        fi
+        site_compose "${site}" up -d --wait >/dev/null 2>&1 || true
+        die "wordpress: ${site}: import failed; nothing was changed."
+    fi
+
+    # Files: a complete site replaces everything except the platform's wp-config.php; otherwise only wp-content.
+    # What was there is moved to ${prev}, not deleted.
+    log "wordpress: ${site}: importing the files."
+    if [[ -n "${version}" ]]; then
+        mkdir -p "${prev}/html"
+        find "${sdir}/html" -mindepth 1 -maxdepth 1 ! -name wp-config.php -exec mv {} "${prev}/html/" \;
+        (cd "${src}" && tar -cf - --exclude=./wp-config.php .) | tar -xf - -C "${sdir}/html"
+    else
+        if [[ -d "${sdir}/html/wp-content" ]]; then mv "${sdir}/html/wp-content" "${prev}/wp-content"; fi
+        cp -a "${src}" "${sdir}/html/wp-content"
+    fi
+    for f in .user.ini .htaccess; do
+        if [[ -f "${sdir}/html/${f}" ]] && grep -qE 'auto_prepend_file|/home/|/var/www/vhosts/' "${sdir}/html/${f}"; then
+            log "wordpress: ${site}: warning: ${f} holds a path of the old host; check it."
+        fi
+    done
+
+    WP_HOST="" WP_TABLE_PREFIX=""
+    settings_load "${sdir}/settings.env" "${SITE_KEYS}"
+    WP_TABLE_PREFIX="${prefix}"
+    settings_save "${sdir}/settings.env" WP_HOST WP_TABLE_PREFIX
+    site_compose "${site}" up -d --wait >/dev/null
+    log "wordpress: ${site}: import done. Previous database and files: ${prev} (delete it when you no longer need it)."
+    log "wordpress: ${site}: if the address changes: vps-platform plugin run wordpress wp ${site} search-replace 'https://old.example' 'https://new.example' --skip-columns=guid"
 }
 
 case "${1:-}" in
@@ -198,6 +340,18 @@ case "${1:-}" in
         wp_flags=()
         [[ -t 0 ]] || wp_flags=(-T)
         site_compose "${site}" --profile cli run --rm ${wp_flags[@]+"${wp_flags[@]}"} cli wp "$@"
+        ;;
+    import)
+        # vps-platform plugin run wordpress import SITE DUMP ARCHIVE [--replace]
+        shift
+        replace=0
+        import_args=()
+        for a in "$@"; do
+            if [[ "${a}" == --replace ]]; then replace=1; else import_args+=("${a}"); fi
+        done
+        [[ "${#import_args[@]}" -eq 3 ]] || die "usage: vps-platform plugin run wordpress import SITE DUMP.sql[.gz|.bz2|.xz] ARCHIVE.tar[.gz|.bz2|.xz] [--replace]"
+        command -v docker >/dev/null || die "Docker is not installed: run init first."
+        import_site "${import_args[0]}" "${import_args[1]}" "${import_args[2]}" "${replace}"
         ;;
     backup-paths)
         printf '%s\n' "${APP_DIR}/settings.env" "${SITES_DIR}" "${APP_DIR}/dumps" "${APP_DIR}/inventory.txt"
@@ -266,7 +420,9 @@ case "${1:-}" in
             docker exec -i "${name}" mariadb -uroot -e "CREATE DATABASE \`${db}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
             docker exec -i "${name}" mariadb -uroot "${db}" <"${dump}"
             tables="$(docker exec -i "${name}" mariadb -uroot -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='${db}'")"
-            url="$(docker exec -i "${name}" mariadb -uroot -N -e "SELECT option_value FROM \`${db}\`.wp_options WHERE option_name='siteurl'" 2>/dev/null || true)"
+            WP_HOST="" WP_TABLE_PREFIX=""
+            settings_load "${sdir}/settings.env" "${SITE_KEYS}"
+            url="$(docker exec -i "${name}" mariadb -uroot -N -e "SELECT option_value FROM \`${db}\`.\`${WP_TABLE_PREFIX:-wp_}options\` WHERE option_name='siteurl'" 2>/dev/null || true)"
             detail="setup not completed yet"
             [[ -z "${url}" ]] || detail="siteurl ${url}"
             log "       wordpress: ${site}: ${tables} table(s) imported, ${detail}."

@@ -101,6 +101,23 @@ Le premier site démarre aussi la MariaDB partagée. Chaque site suivant la réu
 
 MariaDB n’a aucun port publié : seuls les sites l’atteignent, sur un réseau privé.
 
+**Importer un site existant.** Reprenez un site d’un autre hébergeur : son dump de base et ses fichiers.
+
+```bash
+vps-platform plugin install wordpress SITE HOTE        # d’abord un site vide
+vps-platform plugin run wordpress import SITE export.sql.gz site.tar.gz
+vps-platform plugin run wordpress wp SITE search-replace 'https://ancien.exemple' 'https://nouveau.exemple' --skip-columns=guid
+```
+
+Le dump peut être brut, `.gz`, `.bz2` ou `.xz`, ainsi que l’archive tar (le zip est refusé : convertissez-le en tar). Les formats sont vérifiés d’après le contenu des fichiers, **avant** toute action : un fichier qui n’est pas du SQL, pas un tar, ou un zip, ne vide jamais une base. L’import :
+
+- détecte le **préfixe des tables** du dump (`wp_`, `xyz_`...) et le garde dans les réglages du site, donc les sauvegardes et reprises l’utilisent aussi ;
+- charge la base avec l’**utilisateur de base propre au site**, sans les clauses `CREATE DATABASE`, `USE` et `DEFINER` de l’ancien hébergeur ;
+- reprend un **site complet** (cœur de WordPress, extensions, thèmes, médias) dans l’archive, même placé dans un dossier comme `public_html/`, mais conserve le `wp-config.php` de cette plateforme : les identifiants de base de l’ancien hébergeur n’arrivent jamais. Si l’archive ne contient qu’un dossier `wp-content`, seul celui-ci est remplacé ;
+- signale les chemins de l’ancien hébergeur dans `.htaccess` et `.user.ini`.
+
+Un site qui contient déjà des données est **refusé** sauf avec `--replace`. Même alors, rien n’est perdu : la base et les fichiers actuels sont gardés dans `apps/wordpress/import-previous/SITE-DATE/` (supprimez-le quand vous n’en avez plus besoin), et si l’import de la base échoue, l’ancienne base est remise en place. Le site est arrêté pendant l’import et la prochaine sauvegarde inclut le site importé. Changez ensuite l’adresse avec la commande `search-replace` ci-dessus (essayez d’abord avec `--dry-run`).
+
 **WP-CLI.** Lancez n’importe quelle commande WP-CLI sur un site :
 
 ```bash

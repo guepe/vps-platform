@@ -14,6 +14,7 @@ services:
       WORDPRESS_DB_NAME: ${WP_DB_NAME:?}
       WORDPRESS_DB_USER: ${WP_DB_NAME}
       WORDPRESS_DB_PASSWORD_FILE: /run/secrets/db_password
+      WORDPRESS_TABLE_PREFIX: ${WP_TABLE_PREFIX:-wp_}
       WORDPRESS_CONFIG_EXTRA: |
         define('DISALLOW_FILE_EDIT', true);
     secrets:
@@ -55,6 +56,7 @@ services:
       WORDPRESS_DB_NAME: ${WP_DB_NAME:?}
       WORDPRESS_DB_USER: ${WP_DB_NAME}
       WORDPRESS_DB_PASSWORD_FILE: /run/secrets/db_password
+      WORDPRESS_TABLE_PREFIX: ${WP_TABLE_PREFIX:-wp_}
       WP_CLI_CACHE_DIR: /tmp/wp-cli-cache
       HOME: /tmp
     secrets:
