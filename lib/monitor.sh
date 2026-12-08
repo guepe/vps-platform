@@ -211,6 +211,11 @@ monitor_check_backups() {
     for key in ${BACKUP_STATE_KEYS}; do printf -v "${key}" '%s' ""; done
     settings_load "${PLATFORM_DIR}/backup/state.env" "${BACKUP_STATE_KEYS}"
     now="$(date -u +%s)"
+    if [[ -z "${BACKUP_KEY_CONFIRMED}" ]]; then
+        check_problem backup:key "no copy of the Restic password is confirmed outside this server: without it the backups cannot be read after a loss (vps-platform backup export-key, then backup confirm-key)"
+    else
+        check_ok "a copy of the Restic password is confirmed outside the server"
+    fi
     if [[ -z "${BACKUP_LAST_RUN}" ]]; then
         check_problem backup:never "no backup has run yet"
     elif [[ "${BACKUP_LAST_RESULT}" != ok ]]; then

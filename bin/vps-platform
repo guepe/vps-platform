@@ -48,7 +48,7 @@ case "${command}" in
         cmd_caddy "$@"
         ;;
     backup)
-        if [[ "${1:-}" == setup || "${1:-}" == run || "${1:-}" == restore-test ]]; then require_operator; fi
+        if [[ "${1:-}" == setup || "${1:-}" == run || "${1:-}" == restore-test || "${1:-}" == export-key || "${1:-}" == confirm-key ]]; then require_operator; fi
         # shellcheck source=lib/backup.sh
         . "${ROOT}/lib/backup.sh"
         cmd_backup "$@"

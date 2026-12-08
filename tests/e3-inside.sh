@@ -35,6 +35,28 @@ if [[ -n "${pw}" && "${out}" != *"${pw}"* ]]; then pass "password generated and 
 "${P}" backup setup --from-file "${WORK}/in.env" >/dev/null
 if [[ "$(sed -n 's/^RESTIC_PASSWORD=//p' "${SET}")" == "${pw}" ]]; then pass "setup again keeps the password"; else fail "password regenerated"; fi
 
+echo "== a copy of the repository password kept outside the server"
+out="$("${P}" backup status 2>&1 || true)"
+if [[ "${out}" == *"Password copy: NOT confirmed"* ]]; then pass "status says no copy is confirmed yet"; else fail "status: ${out}"; fi
+out="$("${P}" backup export-key --to "${WORK}/recovery.env" 2>&1)"
+if [[ "${out}" == *"Recovery copy written"* && "${out}" != *"${pw}"* ]]; then pass "export-key writes a copy and never prints the password"; else fail "export-key: ${out}"; fi
+if [[ "$(stat -c %a "${WORK}/recovery.env")" == 600 ]]; then pass "the recovery copy is 0600"; else fail "recovery copy mode"; fi
+out="$("${P}" backup export-key --to "${WORK}/recovery.env" 2>&1 || true)"
+if [[ "${out}" == *"already exists"* ]]; then pass "export-key never overwrites"; else fail "overwrote: ${out}"; fi
+out="$("${P}" backup export-key --to "${VPS_PLATFORM_DIR}/inside.env" 2>&1 || true)"
+if [[ "${out}" == *"is inside"* ]]; then pass "export-key refuses to write inside the platform directory"; else fail "inside: ${out}"; fi
+out="$(printf '%s\n' "not-the-password" | "${P}" backup confirm-key 2>&1 || true)"
+if [[ "${out}" == *"NOT the repository password"* && "${out}" != *"not-the-password"* ]]; then pass "a wrong copy is refused and not echoed"; else fail "wrong copy: ${out}"; fi
+out="$("${P}" backup status 2>&1 || true)"
+if [[ "${out}" == *"NOT confirmed"* ]]; then pass "and nothing was recorded"; else fail "recorded a wrong copy"; fi
+out="$(printf '%s\n' "${pw}" | "${P}" backup confirm-key 2>&1)"
+if [[ "${out}" == *"The copy matches"* && "${out}" != *"${pw}"* ]]; then pass "the right copy, from the input, is confirmed"; else fail "confirm: ${out}"; fi
+out="$("${P}" backup status 2>&1 || true)"
+if [[ "${out}" == *"Password copy: confirmed 20"* ]]; then pass "status shows the confirmation"; else fail "status: ${out}"; fi
+rm -f "${VPS_PLATFORM_DIR}/backup/state.env"
+out="$("${P}" backup confirm-key --file "${WORK}/recovery.env" 2>&1)"
+if [[ "${out}" == *"The copy matches"* ]]; then pass "a recovery file is accepted as the copy"; else fail "confirm --file: ${out}"; fi
+
 echo "== zero applications"
 out="$("${P}" backup run 2>&1)"
 if [[ "${out}" == *"No applications to back up."* ]]; then pass "no application is not an error"; else fail "zero apps: ${out}"; fi

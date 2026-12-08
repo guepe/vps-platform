@@ -102,7 +102,7 @@ out="$("${P}" monitor run 2>&1 || true)"
 has "applications with no backup set up are reported" "${out}" "backups are not set up"
 mkdir -p "${VPS_PLATFORM_DIR}/backup"
 printf 'RESTIC_PASSWORD=x\n' >"${VPS_PLATFORM_DIR}/backup/backup.env"; chmod 600 "${VPS_PLATFORM_DIR}/backup/backup.env"
-state() { printf '%s\n' "$@" >"${VPS_PLATFORM_DIR}/backup/state.env"; chmod 600 "${VPS_PLATFORM_DIR}/backup/state.env"; }
+state() { printf '%s\n' "$@" "BACKUP_KEY_CONFIRMED=2026-01-01T00:00:00Z" >"${VPS_PLATFORM_DIR}/backup/state.env"; chmod 600 "${VPS_PLATFORM_DIR}/backup/state.env"; }
 now="$(date -u +%FT%TZ)"
 state "BACKUP_LAST_RUN=${now}" "BACKUP_LAST_RESULT=ok" "BACKUP_LAST_OK=${now}"
 out="$("${P}" monitor run --details 2>&1)"
@@ -169,6 +169,14 @@ has "a stale restore test is a problem" "${out}" "restore test is"
 state "BACKUP_LAST_RUN=${now}" "BACKUP_LAST_RESULT=ok" "BACKUP_LAST_OK=${now}" "RESTORE_LAST_RUN=${now}" "RESTORE_LAST_RESULT=ok" "RESTORE_LAST_OK=${now}"
 "${P}" monitor run >/dev/null 2>&1
 pass "everything fresh: no problem"
+
+echo "== the password copy"
+printf 'BACKUP_LAST_RUN=%s\nBACKUP_LAST_RESULT=ok\nBACKUP_LAST_OK=%s\nRESTORE_LAST_RUN=%s\nRESTORE_LAST_RESULT=ok\nRESTORE_LAST_OK=%s\n' "${now}" "${now}" "${now}" "${now}" >"${VPS_PLATFORM_DIR}/backup/state.env"
+out="$("${P}" monitor run 2>&1 || true)"
+has "no confirmed copy of the Restic password is a problem" "${out}" "no copy of the Restic password is confirmed"
+state "BACKUP_LAST_RUN=${now}" "BACKUP_LAST_RESULT=ok" "BACKUP_LAST_OK=${now}" "RESTORE_LAST_RUN=${now}" "RESTORE_LAST_RESULT=ok" "RESTORE_LAST_OK=${now}"
+out="$("${P}" monitor run 2>&1)" && rc=0 || rc=$?
+has "it clears once a copy is confirmed" "${rc}" 0
 
 echo "== system limits"
 printf 'MONITOR_DISK_THRESHOLD=0\n' >"${W}/lim.env"; chmod 600 "${W}/lim.env"

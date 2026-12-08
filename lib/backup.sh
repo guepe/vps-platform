@@ -12,7 +12,7 @@
 BACKUP_DIR="${PLATFORM_DIR}/backup"
 BACKUP_HOST="vps-platform"   # fixed, so snapshots keep one identity after a VPS replacement
 BACKUP_KEYS="RESTIC_PASSWORD S3_ENDPOINT S3_BUCKET S3_REGION S3_PREFIX S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY BACKUP_REPOSITORY"
-BACKUP_STATE_KEYS="BACKUP_LAST_RUN BACKUP_LAST_RESULT BACKUP_LAST_OK RESTORE_LAST_RUN RESTORE_LAST_RESULT RESTORE_LAST_OK RESTORE_LAST_SNAPSHOTS"
+BACKUP_STATE_KEYS="BACKUP_LAST_RUN BACKUP_LAST_RESULT BACKUP_LAST_OK RESTORE_LAST_RUN RESTORE_LAST_RESULT RESTORE_LAST_OK RESTORE_LAST_SNAPSHOTS BACKUP_KEY_CONFIRMED"
 
 backup_usage() {
     cat <<USAGE
@@ -24,6 +24,10 @@ Usage: vps-platform backup <command>
   restore-test [--app NAME] [--snapshot ID] [--keep]
                            Fetch the latest snapshot of each application from the repository, restore it
                            in an isolated directory and verify it (run as the operator)
+  export-key --to FILE     Write a recovery copy of the repository settings (password and keys, 0600) to take off this server
+  confirm-key [--file FILE]
+                           Check a copy of the Restic password you kept (read from the input, or from a
+                           recovery file) against the real one, and record that a copy exists
   inventory NAME           Show what the latest snapshot of an application holds (read from the repository)
   status                   Show the last backup, the last restore test and the latest snapshots
   schedule --user NAME [--time HH:MM]
@@ -65,6 +69,9 @@ backup_setup() {
     for key in ${BACKUP_KEYS}; do printf -v "${key}" '%s' ""; done
     settings_load "${BACKUP_DIR}/backup.env" "${BACKUP_KEYS}"   # keep what is already stored
     settings_load "${from}" "${BACKUP_KEYS}"                    # then apply the new values
+    local from_outside=0
+    # The file given to setup already held a password: it came from a copy kept elsewhere.
+    if grep -qE '^RESTIC_PASSWORD=.+' "${from}"; then from_outside=1; fi
     if [[ -z "${RESTIC_PASSWORD}" ]]; then
         RESTIC_PASSWORD="$(head -c 32 /dev/urandom | base64 | tr -d '/+=\n')"
         log "Repository password created."
@@ -79,7 +86,71 @@ backup_setup() {
         log "Backup repository initialized."
     fi
     log "Settings saved in ${BACKUP_DIR}/backup.env (0600)."
-    log "Keep a copy of RESTIC_PASSWORD from that file outside this server: without it, no backup can be restored."
+    if [[ "${from_outside}" -eq 1 ]]; then
+        backup_record_key_confirmed
+        log "The repository password came from a copy kept outside this server."
+    else
+        log "Keep a copy of the repository password outside this server: without it, no backup can be restored."
+        log "  vps-platform backup export-key --to FILE    then, once the copy is safe:    vps-platform backup confirm-key"
+    fi
+}
+
+# backup_record_key_confirmed: remember when a copy of the password outside the server was confirmed.
+backup_record_key_confirmed() {
+    local key
+    for key in ${BACKUP_STATE_KEYS}; do printf -v "${key}" '%s' ""; done
+    settings_load "${BACKUP_DIR}/state.env" "${BACKUP_STATE_KEYS}"
+    BACKUP_KEY_CONFIRMED="$(date -u +%FT%TZ)"
+    backup_save_state
+}
+
+# backup_export_key --to FILE: a recovery copy of backup.env, never over an existing file.
+backup_export_key() {
+    local to=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --to) to="${2:-}"; shift 2 ;;
+            *) backup_usage >&2; die "unknown option '$1'." ;;
+        esac
+    done
+    [[ -n "${to}" ]] || die "usage: vps-platform backup export-key --to FILE"
+    [[ -f "${BACKUP_DIR}/backup.env" ]] || die "backup is not set up: nothing to export."
+    [[ ! -e "${to}" ]] || die "'${to}' already exists: choose a new file name (nothing is overwritten)."
+    case "${to}" in "${PLATFORM_DIR}"/*) die "'${to}' is inside ${PLATFORM_DIR}, which a server loss would take with it: write it elsewhere and move it off the server." ;; esac
+    (umask 077 && cp "${BACKUP_DIR}/backup.env" "${to}")
+    chmod 600 "${to}"
+    log "Recovery copy written to ${to} (0600). It holds the repository password and the S3 keys."
+    log "Move it off this server (a password manager, an encrypted drive), delete it here, then run: vps-platform backup confirm-key"
+}
+
+# backup_confirm_key [--file FILE]: compare a copy kept elsewhere with the real password; the
+# password is read from the input (hidden on a terminal) or from a recovery file, never printed.
+backup_confirm_key() {
+    local file="" candidate="" real
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --file) file="${2:-}"; shift 2 ;;
+            *) backup_usage >&2; die "unknown option '$1'." ;;
+        esac
+    done
+    [[ -f "${BACKUP_DIR}/backup.env" ]] || die "backup is not set up."
+    real="$(sed -n 's/^RESTIC_PASSWORD=//p' "${BACKUP_DIR}/backup.env")"
+    [[ -n "${real}" ]] || die "no repository password is stored on this server."
+    if [[ -n "${file}" ]]; then
+        [[ -f "${file}" ]] || die "'${file}' is not a file."
+        candidate="$(sed -n 's/^RESTIC_PASSWORD=//p' "${file}")"
+    elif [[ -t 0 ]]; then
+        read -rsp "Paste the copy of the repository password you kept (hidden): " candidate
+        printf '\n'
+    else
+        IFS= read -r candidate || true
+    fi
+    [[ -n "${candidate}" ]] || die "no password given."
+    if [[ "${candidate}" != "${real}" ]]; then
+        die "that is NOT the repository password of this server: the copy you hold would not open the backups."
+    fi
+    backup_record_key_confirmed
+    log "The copy matches. Recorded: a copy of the repository password exists outside this server."
 }
 
 # backup_app_paths NAME: the paths to save for one application, one per line.
@@ -186,6 +257,11 @@ backup_status() {
         log "Restore test:  none yet."
     else
         log "Restore test:  last run ${RESTORE_LAST_RUN} (${RESTORE_LAST_RESULT}); last successful restore from the repository ${RESTORE_LAST_OK:-never}${RESTORE_LAST_SNAPSHOTS:+ (${RESTORE_LAST_SNAPSHOTS})}"
+    fi
+    if [[ -n "${BACKUP_KEY_CONFIRMED}" ]]; then
+        log "Password copy: confirmed ${BACKUP_KEY_CONFIRMED}"
+    else
+        log "Password copy: NOT confirmed. Without a copy kept outside this server the backups cannot be read after a loss: vps-platform backup export-key --to FILE, then backup confirm-key."
     fi
     backup_prepare
     log "Latest snapshot per application:"
@@ -390,6 +466,8 @@ cmd_backup() {
         restore-test) backup_restore_test "$@" ;;
         status) backup_status ;;
         inventory) backup_inventory "$@" ;;
+        export-key) backup_export_key "$@" ;;
+        confirm-key) backup_confirm_key "$@" ;;
         schedule) backup_schedule "$@" ;;
         -h | --help | help | "") backup_usage ;;
         *) backup_usage >&2; die "unknown backup command '${sub}'." ;;

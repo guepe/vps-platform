@@ -63,6 +63,8 @@ rm -rf "${VPS_PLATFORM_DIR}"
 mkdir -p "${APPS}"
 cp "${WORK}/old-backup.env" "${WORK}/new.env"
 "${P}" backup setup --from-file "${WORK}/new.env" >/dev/null
+out="$("${P}" backup status 2>&1 || true)"
+has "a server set up from the old settings file has a confirmed copy" "${out}" "Password copy: confirmed"
 ok "the new server has no application" test -z "$(ls -A "${APPS}")"
 
 out="$("${P}" restore --list 2>&1)"
