@@ -150,7 +150,17 @@ Cette commande installe un Odoo neuf (image `odoo:19.0`) avec son propre Postgre
 
 Pour empêcher de créer, dupliquer, supprimer ou télécharger des bases depuis le navigateur une fois la vôtre créée, mettez `ODOO_LIST_DB=no` dans `apps/odoo/settings.env` et relancez `install` (Odoo redémarre ; la page du gestionnaire reste visible mais ses opérations sont refusées).
 
-Vos propres addons vont dans `apps/odoo/addons` ; le filestore est dans `apps/odoo/filestore`. PostgreSQL n’a aucun port publié et garde ses données dans un volume Docker.
+**Vos propres addons.** Mettez-les dans `/opt/vps-platform/apps/odoo/addons` (dans le conteneur ce dossier s’appelle `/mnt/extra-addons`, le chemin que vous voyez dans `odoo.conf`). Un dépôt de modules peut simplement y être cloné, avec le compte opérateur :
+
+```bash
+cd /opt/vps-platform/apps/odoo/addons
+git clone URL mes-addons                # chaque module est un dossier avec un __manifest__.py
+vps-platform plugin install odoo        # ajoute le dossier à addons_path et redémarre Odoo
+```
+
+Chaque dossier de `addons/` qui contient des modules est ajouté automatiquement à `addons_path` (les dossiers cachés comme `.git`, les dossiers sans module et les noms avec espaces sont écartés, et ceux qui sont ignorés sont signalés). Un module placé directement dans `addons/` fonctionne aussi. Après un `git pull` qui ajoute des modules à un dépôt déjà listé, redémarrez Odoo ; après un nouveau clone, relancez `plugin install odoo`. Puis, dans Odoo en mode développeur, utilisez « Mettre à jour la liste des applications ». Un module qui a besoin d’un paquet Python (par exemple `openai`) l’exige dans l’**image** : ajoutez-le au fichier de dépendances dont l’image est construite, et reconstruisez l’image ; cloner n’installe aucun paquet. Tout ce qui est dans `addons/` fait partie de la sauvegarde nocturne, y compris les dossiers `.git` (donc leurs adresses de dépôt distantes).
+
+Le filestore est dans `apps/odoo/filestore`. PostgreSQL n’a aucun port publié et garde ses données dans un volume Docker.
 
 **Sauvegarde.** Les fichiers vivants de PostgreSQL ne sont jamais copiés. Avant chaque sauvegarde, le plugin écrit un dump cohérent par base (`apps/odoo/dumps/BASE.dump`), puis la plateforme enregistre les dumps, le filestore, les addons, les réglages et `inventory.txt` (bases, hôte, versions d’Odoo et de PostgreSQL, commits des addons). Si un dump échoue, Odoo n’est pas sauvegardé cette nuit-là et `backup run` le signale. `backup inventory odoo` affiche l’inventaire de l’instantané le plus récent, lu depuis le dépôt. Le test de restauration charge chaque dump dans un PostgreSQL jetable sans réseau et indique les utilisateurs, partenaires, modules installés et la société relus.
 

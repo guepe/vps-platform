@@ -150,7 +150,17 @@ This installs a fresh Odoo (image `odoo:19.0`) with its own PostgreSQL (`postgre
 
 To stop anyone creating, copying, dropping or downloading databases from the browser once yours exists, set `ODOO_LIST_DB=no` in `apps/odoo/settings.env` and run `install` again (Odoo restarts; the manager page stays visible but its operations are refused).
 
-Your own addons go in `apps/odoo/addons`; the filestore is in `apps/odoo/filestore`. PostgreSQL has no published port and keeps its data in a Docker volume.
+**Your own addons.** Put them in `/opt/vps-platform/apps/odoo/addons` (inside the container this folder is `/mnt/extra-addons`, which is the path you see in `odoo.conf`). A repository of modules can simply be cloned there, as the operator:
+
+```bash
+cd /opt/vps-platform/apps/odoo/addons
+git clone URL my-addons                 # each module is a folder with a __manifest__.py
+vps-platform plugin install odoo        # adds the folder to addons_path and restarts Odoo
+```
+
+Every folder under `addons/` that holds modules is added to `addons_path` automatically (hidden folders such as `.git`, folders with no module and names with spaces are left out, and the skipped ones are reported). A module placed directly in `addons/` works too. After a `git pull` that adds modules to a repository already listed, restart Odoo; after a new clone, run `plugin install odoo` again. Then, in Odoo with developer mode on, use "Update Apps List". A module that needs a Python package (for example `openai`) needs it in the **image**: add it to the requirements file the image is built from, and build the image again; cloning does not install packages. Whatever is in `addons/` is part of the nightly backup, including the `.git` folders (so their remote addresses).
+
+The filestore is in `apps/odoo/filestore`. PostgreSQL has no published port and keeps its data in a Docker volume.
 
 **Backup.** PostgreSQL's live files are never copied. Before each backup the plugin writes one consistent dump per database (`apps/odoo/dumps/DATABASE.dump`), then the platform saves the dumps, the filestore, the addons, the settings and `inventory.txt` (databases, host, Odoo and PostgreSQL versions, addon commits). If a dump fails, Odoo is not saved that night and `backup run` reports it. `backup inventory odoo` shows the inventory of the latest snapshot, read from the repository. The restore test loads each dump into a throwaway PostgreSQL with no network and reports the users, partners, installed modules and company it read back.
 

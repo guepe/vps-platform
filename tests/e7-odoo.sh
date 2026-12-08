@@ -74,6 +74,34 @@ has "sign in again after the restart" "$(login)" '"uid": 2'
 has "the record survived the restart" "$(psql_live "${DB}" "SELECT name FROM res_partner WHERE name='Persist Test'")" "Persist Test"
 if [[ -d "${APP_DIR}/filestore/filestore" ]]; then pass "the filestore is in the app directory"; else fail "no filestore"; fi
 
+# Addons: a cloned repository under addons/ is found without touching odoo.conf by hand.
+mkmod() { mkdir -p "$1" && printf '{"name": "%s", "version": "19.0.1.0.0", "depends": ["base"], "installable": True}\n' "$(basename "$1")" >"$1/__manifest__.py" && : >"$1/__init__.py"; }
+mkmod "${APP_DIR}/addons/repo_one/mod_alpha"
+mkmod "${APP_DIR}/addons/repo_two/mod_beta"
+mkmod "${APP_DIR}/addons/mod_direct"
+mkmod "${APP_DIR}/addons/.hidden/mod_hidden"
+mkmod "${APP_DIR}/addons/bad name/mod_bad"
+mkdir -p "${APP_DIR}/addons/empty_folder"
+out="$("${PLUGIN}" install 2>&1)" || fail "install with addons failed: ${out}"
+conf="$(grep '^addons_path' "${APP_DIR}/odoo.conf")"
+has "a cloned repository folder is added to addons_path" "${conf}" "/mnt/extra-addons/repo_one"
+has "a second repository too" "${conf}" "/mnt/extra-addons/repo_two"
+lacks "a module placed directly in addons/ is not added as a path" "${conf}" "mod_direct"
+lacks "a hidden folder (such as .git) is left out" "${conf}" ".hidden"
+lacks "a folder with no modules is left out" "${conf}" "empty_folder"
+lacks "a folder name that could break the list is left out" "${conf}" "bad name"
+has "the skipped folder is reported" "${out}" "skipped the addons folder 'bad name'"
+login >/dev/null
+rpc /web/dataset/call_kw/ir.module.module/update_list '{"jsonrpc":"2.0","params":{"model":"ir.module.module","method":"update_list","args":[],"kwargs":{}}}' >/dev/null
+upd="$(rpc /web/dataset/call_kw/ir.module.module/search_read '{"jsonrpc":"2.0","params":{"model":"ir.module.module","method":"search_read","args":[[["name","in",["mod_alpha","mod_beta","mod_direct","mod_hidden","mod_bad"]]],["name"]],"kwargs":{}}}')"
+has "Odoo lists the module of the first repository" "${upd}" "mod_alpha"
+has "Odoo lists the module of the second repository" "${upd}" "mod_beta"
+has "Odoo lists the module placed directly in addons/" "${upd}" "mod_direct"
+lacks "Odoo does not list the hidden one" "${upd}" "mod_hidden"
+rm -rf "${APP_DIR}/addons/repo_one" "${APP_DIR}/addons/repo_two" "${APP_DIR}/addons/mod_direct" "${APP_DIR}/addons/.hidden" "${APP_DIR}/addons/bad name" "${APP_DIR}/addons/empty_folder"
+"${PLUGIN}" install >/dev/null 2>&1
+has "removing them puts addons_path back" "$(grep '^addons_path' "${APP_DIR}/odoo.conf")" "addons_path = /mnt/extra-addons"
+
 # Backup and restore.
 "${PLUGIN}" prepare-backup
 has "inventory names the database" "$(cat "${APP_DIR}/inventory.txt")" "database=${DB}"

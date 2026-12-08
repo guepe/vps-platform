@@ -29,6 +29,30 @@ load_settings() {
     POSTGRES_IMAGE="" ODOO_IMAGE="" ODOO_ADDRESS="" ODOO_LIST_DB="" ODOO_MASTER_PASSWORD="" ODOO_HOST=""
     settings_load "$1" "${KEYS}"
 }
+# addons_path_value: Odoo finds modules one level down in each addons path. The addons folder
+# itself is one path, and so is every folder in it that holds modules (a cloned repository),
+# so `git clone URL apps/odoo/addons/NAME` is enough. Hidden folders and names that could
+# break the comma-separated list are left out.
+addons_path_value() {
+    local value="/mnt/extra-addons" d name m
+    for d in "${APP_DIR}/addons"/*/; do
+        [[ -d "${d}" ]] || continue
+        name="$(basename "${d}")"
+        [[ ! -f "${d}__manifest__.py" ]] || continue   # a module itself, found through the folder path
+        if [[ ! "${name}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            log "odoo: skipped the addons folder '${name}': use letters, digits, dot, dash and underscore only." >&2
+            continue
+        fi
+        for m in "${d}"*/; do
+            if [[ -f "${m}__manifest__.py" ]]; then
+                value="${value},/mnt/extra-addons/${name}"
+                break
+            fi
+        done
+    done
+    printf '%s' "${value}"
+}
+
 # The PostgreSQL client in the container uses the local socket, which trusts the container itself.
 pg() { docker exec -i "$(service_cid postgres)" "$@"; }
 list_databases() {
@@ -68,8 +92,10 @@ case "${1:-}" in
         # odoo.conf is generated from the settings each time; edit settings.env, not this file.
         listdb="True"
         [[ "${ODOO_LIST_DB}" == yes ]] || listdb="False"
-        (umask 077 && printf '[options]\nadmin_passwd = %s\nproxy_mode = True\nlist_db = %s\ndata_dir = /var/lib/odoo\naddons_path = /mnt/extra-addons\n' \
-            "${ODOO_MASTER_PASSWORD}" "${listdb}" >"${APP_DIR}/odoo.conf.tmp")
+        addons_path="$(addons_path_value)"
+        (umask 077 && printf '[options]\nadmin_passwd = %s\nproxy_mode = True\nlist_db = %s\ndata_dir = /var/lib/odoo\naddons_path = %s\n' \
+            "${ODOO_MASTER_PASSWORD}" "${listdb}" "${addons_path}" >"${APP_DIR}/odoo.conf.tmp")
+        log "odoo: addons: ${addons_path//\/mnt\/extra-addons/addons}"
         conf_changed=1
         if [[ -f "${APP_DIR}/odoo.conf" ]] && cmp -s "${APP_DIR}/odoo.conf.tmp" "${APP_DIR}/odoo.conf"; then conf_changed=0; fi
         mv "${APP_DIR}/odoo.conf.tmp" "${APP_DIR}/odoo.conf"
