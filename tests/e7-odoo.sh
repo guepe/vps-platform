@@ -20,7 +20,10 @@ mkdir -p "${APP_DIR}"
 (umask 077 && printf 'ODOO_ADDRESS=127.0.0.1:18069\n' >"${APP_DIR}/settings.env")
 
 cleanup() {
-    docker compose --project-name vps-platform-odoo -f "${PLUGIN_DIR}/compose.yaml" down -v >/dev/null 2>&1 || true
+    # Remove by label: `compose down` would need the variables the plugin exports.
+    docker ps -aq --filter label=com.docker.compose.project=vps-platform-odoo | xargs docker rm -f >/dev/null 2>&1 || true
+    docker network rm vps-platform-odoo_database >/dev/null 2>&1 || true
+    docker volume rm vps-platform-odoo_pgdata >/dev/null 2>&1 || true
     docker rm -f "${RESTORE_PROJECT}-postgres" >/dev/null 2>&1 || true
     docker network rm "${PROXY_NETWORK}" >/dev/null 2>&1 || true
     rm -rf "${WORK}"

@@ -99,7 +99,7 @@ Le premier site démarre aussi la MariaDB partagée. Chaque site suivant la réu
 
 MariaDB n’a aucun port publié : seuls les sites l’atteignent, sur un réseau privé.
 
-**Sauvegarde.** Les fichiers vivants de MariaDB ne sont jamais copiés (la copie d’une base en marche n’est pas cohérente). Avant chaque sauvegarde, le plugin écrit un dump cohérent par site (`apps/wordpress/dumps/SITE/db.sql`, avec les droits de l’utilisateur), puis la plateforme enregistre les dumps, les fichiers des sites et `inventory.txt`. Si un dump échoue, WordPress n’est pas sauvegardé cette nuit-là et `backup run` le signale ; les autres applications le sont quand même. Un site peut être restauré seul à partir de son dump.
+**Sauvegarde.** Les fichiers vivants de MariaDB ne sont jamais copiés (la copie d’une base en marche n’est pas cohérente). Avant chaque sauvegarde, le plugin écrit un dump cohérent par site (`apps/wordpress/dumps/SITE/db.sql`, avec les droits de l’utilisateur), puis la plateforme enregistre les dumps, les fichiers des sites et `inventory.txt`. Si un dump échoue, WordPress n’est pas sauvegardé cette nuit-là et `backup run` le signale ; les autres applications le sont quand même. Chaque site a son propre dump : un site pourra être restauré sans toucher aux autres, mais cette procédure de reprise n’est pas encore écrite.
 
 ```bash
 bin/vps-platform backup inventory wordpress   # sites, hôtes, bases de l’instantané le plus récent, lus depuis le dépôt
