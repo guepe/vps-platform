@@ -121,7 +121,10 @@ Le script d’installation ne fait que télécharger la plateforme et lier la co
 | `caddy publish \| unpublish \| status` | Gère les routes HTTPS publiques |
 | `monitor run \| status \| setup \| test \| schedule` | Contrôle tout, n’alerte qu’aux changements, compte rendu quotidien, Telegram facultatif |
 | `restore [--list] [--app NOM]` | Reconstruit les applications depuis le dépôt sur un nouveau serveur |
-| `backup setup \| run \| status \| inventory \| restore-test \| schedule` | Sauvegarde, inspecte et prouve les restaurations |
+| `backup setup \| run [--app] \| status \| inventory \| restore-test \| schedule` | Sauvegarde, inspecte et prouve les restaurations |
+| `backup export-key \| confirm-key` | Garde une copie du mot de passe Restic hors du serveur et prouve qu’elle correspond |
+| `update [NOM] [--check]` | Met les images à jour, avec une sauvegarde d’abord et un retour en arrière possible |
+| `remove NOM [ELEMENT] [--confirm MOT]` | Retire une application ou un site WordPress : plan d’abord, sauvegarde finale, fichiers déplacés et non supprimés |
 
 ## Feuille de route
 
@@ -132,6 +135,7 @@ Le script d’installation ne fait que télécharger la plateforme et lier la co
 - [x] Reprise d’un serveur entier depuis S3 sur un VPS de remplacement
 - [x] Surveillance avec alertes aux changements d’état et compte rendu quotidien
 - [x] WP-CLI pour les sites WordPress
+- [x] Mises à jour, retrait et copie prouvée du mot de passe Restic
 - [ ] Durcissement facultatif de l’accès (SSH, pare-feu, Tailscale)
 
 ## Documentation

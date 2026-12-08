@@ -121,7 +121,10 @@ The install script only downloads the platform and links the command; it never t
 | `caddy publish \| unpublish \| status` | Manage public HTTPS routes |
 | `monitor run \| status \| setup \| test \| schedule` | Check everything, alert only on changes, daily report, optional Telegram |
 | `restore [--list] [--app NAME]` | Rebuild applications from the repository on a new server |
-| `backup setup \| run \| status \| inventory \| restore-test \| schedule` | Back up, inspect and prove restores |
+| `backup setup \| run [--app] \| status \| inventory \| restore-test \| schedule` | Back up, inspect and prove restores |
+| `backup export-key \| confirm-key` | Keep a copy of the Restic password off the server, and prove it matches |
+| `update [NAME] [--check]` | Bring the images up to date, with a backup first and a way back |
+| `remove NAME [ITEM] [--confirm WORD]` | Take an application or a WordPress site out of service: plan first, final backup, files moved not deleted |
 
 ## Roadmap
 
@@ -132,6 +135,7 @@ The install script only downloads the platform and links the command; it never t
 - [x] Recovery of a whole server from S3 on a replacement VPS
 - [x] Monitoring with state-change alerts and a daily report
 - [x] WP-CLI for the WordPress sites
+- [x] Updates, removal and a proven copy of the Restic password
 - [ ] Optional access hardening (SSH, firewall, Tailscale)
 
 ## Documentation

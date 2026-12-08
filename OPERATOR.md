@@ -67,6 +67,18 @@ bin/vps-platform backup restore-test --app NAME   # one application (add --snaps
 
 The test fetches the latest snapshot of each application **from the repository** (never from a local cache), restores it into an isolated directory under `/opt/vps-platform/backup/` with Restic's content verification, then asks the plugin to verify its own data. An application with no snapshot fails, so none can be skipped silently. The report names the snapshot and the repository it came from, and the directory is removed afterwards (`--keep` leaves it). `backup status` shows the last successful off-server copy and the last successful restore test as two separate results.
 
+### Keep a copy of the Restic password off the server
+
+Without the password nothing in the repository can be read, even with the S3 keys, so losing the server and the password together loses the backups. Two commands make the copy and prove it:
+
+```bash
+vps-platform backup export-key --to ~/recovery.env   # a 0600 copy of the settings; never overwrites a file
+# move it off the server (a password manager, an encrypted drive), delete it here, then:
+vps-platform backup confirm-key                      # paste your copy (hidden); or: --file recovery.env
+```
+
+`confirm-key` compares **your copy** with the real password and records the date only if they match, so the confirmation is a check, not a promise. The password is never printed. `backup status` shows `Password copy: confirmed ...` or `NOT confirmed`, and the monitor raises a problem until it is confirmed. A server set up with `backup setup --from-file` from a settings file that already holds the password (a recovery) is confirmed at once: that password came from outside.
+
 ## 4. Publish an application
 
 Caddy is the public entry point and runs only while a route exists. With no route there is no Caddy and ports 80 and 443 stay closed. Plugins publish their own route; to do it by hand:
@@ -229,6 +241,30 @@ vps-platform monitor test
 
 The token goes to Telegram through a curl configuration read from standard input, so it never appears in a command line or in the output. `sudo vps-platform backup schedule` installs the nightly backup and a restore test on the 1st of each month; without a scheduled restore test, the "restore test too old" alert would have no way to clear. A restore test that never ran is shown as a note, not an alert.
 
+## 10. Update the images
+
+```bash
+vps-platform update --check          # pull the images and say what is out of date; recreate nothing
+vps-platform update                  # update every application that is behind
+vps-platform update wordpress        # one application
+```
+
+For each application the plugin lists its images and the platform pulls them. What matters is whether the **running** services use an older image than the one now on the server: that comparison survives a `--check`, so an update you only looked at is still reported afterwards. For an application that is behind, the platform checks that it is healthy, **takes a backup of it**, lets the plugin recreate its services, and checks the status again. It prints the previous image IDs, with the command to go back, and logs them in `updates.log` in the platform directory. Without backups set up it refuses unless you add `--no-backup`.
+
+Tags such as `postgres:16`, `mariadb:11.4` and `wordpress:6-apache` only move within their series, so this never crosses a major version: PostgreSQL, MariaDB or Odoo major upgrades need their own procedure and are not done here. WordPress core, plugins and themes are updated from WordPress or with WP-CLI, not by this command. For Odoo with an image recipe, the update pins the recipe to the new base image and rebuilds (`vps-platform plugin run odoo image-update` does the same by hand); after an Odoo image update, check that your modules still load, and update them from Odoo if needed. Old images stay on the server until you prune them, which is what makes the way back possible.
+
+## 11. Remove an application or a WordPress site
+
+```bash
+vps-platform remove wordpress blog              # only shows the plan
+vps-platform remove wordpress blog --confirm blog
+vps-platform remove couchdb --confirm couchdb   # a whole application
+```
+
+Without `--confirm` nothing changes: the platform describes what it would do and prints the exact command. With it, the platform first takes a **final backup** of the application (refused without one unless you add `--no-backup` and no backups are set up), then the plugin stops and deletes what runs (containers, the Odoo database volume, a WordPress site's database and user) and unpublishes the routes. **Files are moved, not deleted**, to `removed/NAME-DATE/` in the platform directory: delete that folder yourself when you are sure.
+
+Removing a whole application also saves a small **marker** in the repository, so a later `vps-platform restore` does not bring it back: `restore --list` shows it as removed, and `restore --history NAME` lists its snapshots, any of which can still be restored with `restore --app NAME --snapshot ID`. Removing one WordPress site needs no marker: the next backup simply no longer contains it. The earlier snapshots of what you removed stay in the repository, because no retention policy prunes it yet: removing something here does not erase it from the backups.
+
 ## Settings
 
 | Variable | Default | Purpose |
@@ -240,7 +276,7 @@ Use the same values for `init` and `status`.
 
 ## Rehearsal
 
-`tests/e10-rehearsal.sh` rehearses the monitor with a fake Telegram API and fake routes.
+`tests/e11-rehearsal.sh` rehearses `update` (with a stub Docker); `tests/e10-rehearsal.sh` rehearses the monitor with a fake Telegram API and fake routes.
 
 `tests/e9-rehearsal.sh` rehearses `restore` in a container; `tests/e8-install.sh` rehearses `install.sh`.
 

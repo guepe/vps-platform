@@ -67,6 +67,18 @@ bin/vps-platform backup restore-test --app NOM    # une application (ajoutez --s
 
 Le test récupère le dernier instantané de chaque application **depuis le dépôt** (jamais depuis un cache local), le restaure dans un répertoire isolé sous `/opt/vps-platform/backup/` avec la vérification de contenu de Restic, puis demande au plugin de vérifier ses propres données. Une application sans instantané échoue : aucune ne peut être ignorée en silence. Le rapport nomme l’instantané et le dépôt d’où il vient, et le répertoire est supprimé ensuite (`--keep` le conserve). `backup status` montre la dernière copie hors serveur réussie et le dernier test de restauration réussi comme deux résultats séparés.
 
+### Gardez une copie du mot de passe Restic hors du serveur
+
+Sans le mot de passe rien du dépôt ne peut être lu, même avec les clés S3 : perdre le serveur et le mot de passe en même temps fait perdre les sauvegardes. Deux commandes font la copie et la prouvent :
+
+```bash
+vps-platform backup export-key --to ~/recovery.env   # une copie 0600 des réglages ; n’écrase jamais un fichier
+# déplacez-la hors du serveur (gestionnaire de mots de passe, disque chiffré), supprimez-la ici, puis :
+vps-platform backup confirm-key                      # collez votre copie (masquée) ; ou : --file recovery.env
+```
+
+`confirm-key` compare **votre copie** au vrai mot de passe et n’enregistre la date que si elles sont identiques : la confirmation est une vérification, pas une promesse. Le mot de passe n’est jamais affiché. `backup status` indique `Password copy: confirmed ...` ou `NOT confirmed`, et la surveillance signale un problème tant qu’il n’est pas confirmé. Un serveur monté par `backup setup --from-file` avec un fichier de réglages qui contient déjà le mot de passe (une reprise) est confirmé d’office : ce mot de passe vient de l’extérieur.
+
 ## 4. Publier une application
 
 Caddy est le point d’entrée public et ne tourne que tant qu’une route existe. Sans route, il n’y a pas de Caddy et les ports 80 et 443 restent fermés. Les plugins publient leur propre route ; à la main :
@@ -229,6 +241,30 @@ vps-platform monitor test
 
 Le jeton part vers Telegram par une configuration curl lue sur l’entrée standard : il n’apparaît jamais sur une ligne de commande ni dans la sortie. `sudo vps-platform backup schedule` installe la sauvegarde nocturne et un test de restauration le 1er de chaque mois ; sans test de restauration planifié, l’alerte « test de restauration trop ancien » ne pourrait jamais se résoudre. Un test de restauration jamais exécuté est signalé comme une remarque, pas comme une alerte.
 
+## 10. Mettre à jour les images
+
+```bash
+vps-platform update --check          # télécharge les images et dit ce qui est périmé ; ne recrée rien
+vps-platform update                  # met à jour chaque application en retard
+vps-platform update wordpress        # une seule application
+```
+
+Pour chaque application, le plugin liste ses images et la plateforme les télécharge. Ce qui compte est de savoir si les services **en marche** utilisent une image plus ancienne que celle présente sur le serveur : cette comparaison résiste à un `--check`, donc une mise à jour que vous avez seulement regardée reste signalée ensuite. Pour une application en retard, la plateforme vérifie qu’elle est saine, **en prend une sauvegarde**, laisse le plugin recréer ses services, puis revérifie le statut. Elle affiche les identifiants des images précédentes, avec la commande pour revenir en arrière, et les consigne dans `updates.log` du répertoire de la plateforme. Sans sauvegardes configurées elle refuse, sauf avec `--no-backup`.
+
+Les étiquettes comme `postgres:16`, `mariadb:11.4` et `wordpress:6-apache` ne bougent qu’à l’intérieur de leur série : cette commande ne franchit donc jamais une version majeure. Les montées de version majeure de PostgreSQL, MariaDB ou Odoo demandent leur propre procédure et ne sont pas faites ici. Le cœur de WordPress, ses extensions et ses thèmes se mettent à jour depuis WordPress ou avec WP-CLI, pas par cette commande. Pour Odoo avec une recette d’image, la mise à jour épingle la recette sur la nouvelle image de base et reconstruit (`vps-platform plugin run odoo image-update` fait la même chose à la main) ; après une mise à jour de l’image d’Odoo, vérifiez que vos modules se chargent toujours, et mettez-les à jour depuis Odoo si besoin. Les anciennes images restent sur le serveur jusqu’à ce que vous les éliminiez, ce qui rend le retour en arrière possible.
+
+## 11. Retirer une application ou un site WordPress
+
+```bash
+vps-platform remove wordpress blog              # montre seulement le plan
+vps-platform remove wordpress blog --confirm blog
+vps-platform remove couchdb --confirm couchdb   # une application entière
+```
+
+Sans `--confirm` rien ne change : la plateforme décrit ce qu’elle ferait et affiche la commande exacte. Avec lui, elle prend d’abord une **sauvegarde finale** de l’application (refusé sans elle, sauf `--no-backup` quand aucune sauvegarde n’est configurée), puis le plugin arrête et supprime ce qui tourne (conteneurs, volume de la base d’Odoo, base et utilisateur d’un site WordPress) et dépublie les routes. **Les fichiers sont déplacés, pas supprimés**, vers `removed/NOM-DATE/` dans le répertoire de la plateforme : supprimez ce dossier vous-même quand vous êtes sûr.
+
+Retirer une application entière enregistre aussi un petit **marqueur** dans le dépôt, pour qu’un `vps-platform restore` ultérieur ne la ramène pas : `restore --list` la montre comme retirée, et `restore --history NOM` liste ses instantanés, dont chacun peut encore être restauré avec `restore --app NOM --snapshot ID`. Retirer un seul site WordPress n’a pas besoin de marqueur : la sauvegarde suivante ne le contient simplement plus. Les instantanés antérieurs de ce que vous avez retiré restent dans le dépôt, car aucune politique de rétention ne l’élague encore : retirer quelque chose ici ne l’efface pas des sauvegardes.
+
 ## Paramètres
 
 | Variable | Valeur par défaut | Rôle |
@@ -240,7 +276,7 @@ Utilisez les mêmes valeurs pour `init` et `status`.
 
 ## Répétition
 
-`tests/e10-rehearsal.sh` répète la surveillance avec une fausse API Telegram et de fausses routes.
+`tests/e11-rehearsal.sh` répète `update` (avec un Docker simulé) ; `tests/e10-rehearsal.sh` répète la surveillance avec une fausse API Telegram et de fausses routes.
 
 `tests/e9-rehearsal.sh` répète `restore` en conteneur ; `tests/e8-install.sh` répète `install.sh`.
 
