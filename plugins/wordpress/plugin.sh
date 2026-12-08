@@ -123,7 +123,11 @@ bring_up_site() {
     site_compose "${site}" up -d --wait >/dev/null
     if [[ -n "${WP_HOST}" ]]; then
         caddy_publish "wp-${site}" "${WP_HOST}" "wp-${site}:80" >/dev/null
-        log "wordpress: ${site}: ready at https://${WP_HOST} — finish the setup in the browser."
+        if [[ "${restoring}" -eq 1 ]]; then
+            log "wordpress: ${site}: recovered and ready at https://${WP_HOST}"
+        else
+            log "wordpress: ${site}: ready at https://${WP_HOST} — finish the setup in the browser."
+        fi
     else
         log "wordpress: ${site}: running, with no public route yet. Add one: plugin install wordpress ${site} HOST"
     fi

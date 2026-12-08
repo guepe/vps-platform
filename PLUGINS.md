@@ -8,7 +8,7 @@ A plugin adds one application to the platform. The foundation owns Docker, the p
 
 ```text
 plugins/NAME/
-  plugin.sh      entry point: `install`, `status`, `backup-paths`, and optionally `prepare-backup`, `verify-restore`
+  plugin.sh      entry point: `install`, `status`, `backup-paths`, and optionally `prepare-backup`, `verify-restore`, `restore`
   compose.yaml   explicit Docker Compose configuration
 ```
 
@@ -39,6 +39,8 @@ Plugins run as the operator, not as root.
 `plugin install NAME [ARGS...]` passes the extra arguments to `install` (the WordPress plugin takes a site name and a host).
 
 `plugin.sh prepare-backup` runs just before an application's files are saved. Use it to write a consistent export next to the files, for example a database dump: never save the live files of a database. It exits 0 when done, or 64 when there is nothing to prepare. If it fails, that application is not saved at all (a stale export is never saved as current), and the other applications are still backed up. A plugin that wants a readable inventory in the snapshot writes `inventory.txt` in `APP_DIR` and lists it in `backup-paths`; `backup inventory NAME` prints it from the repository.
+
+`plugin.sh restore` runs after `vps-platform restore` put the application's files back on a new server: start the services, re-create what is not in the backup (for a database, load the dump) and publish the route. It must be safe to repeat and must never overwrite a database that already has data. It exits 64 when there is nothing to do, in which case the files are only put back. `vps-platform plugin run NAME COMMAND [ARGS]` runs any plugin command, for example to repeat `restore`.
 
 `plugin.sh backup-paths` prints the absolute paths to back up, one per line (for example `APP_DIR` and a data directory). A plugin that does not answer is backed up as its whole `APP_DIR`, with a warning, so no data is silently skipped.
 

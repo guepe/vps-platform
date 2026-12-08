@@ -124,6 +124,27 @@ Your own addons go in `apps/odoo/addons`; the filestore is in `apps/odoo/filesto
 
 Migrating an existing Odoo and recovering one from backups stay in `odoo-vps`.
 
+## 8. Recover a server
+
+When a server is lost, rebuild it from the backup repository on a new Ubuntu 24.04 VPS:
+
+```bash
+# 1. As root on the new VPS
+curl -fsSL https://raw.githubusercontent.com/guepe/vps-platform/main/install.sh | sudo bash
+sudo vps-platform init --user NAME --ssh-key 'ssh-ed25519 AAAA...'
+
+# 2. As the operator: give it the repository settings of the old server
+vps-platform backup setup --from-file backup.env     # the copy of the old backup.env you kept
+vps-platform restore --list                          # what the repository holds
+vps-platform restore                                 # rebuild every application
+```
+
+You need the old server's `backup.env` (the Restic password and the S3 keys): **keep a copy outside the server**, because without the password nothing can be read back. Restore also needs the Caddy settings if you changed them (`caddy/settings.env` is not part of the backup).
+
+`restore` reads each application's latest snapshot from the repository, puts the files back and lets the plugin finish: CouchDB starts again, WordPress starts a new MariaDB, re-creates each site's database user and imports its dump, Odoo does the same with PostgreSQL. Public routes are published again. It **never overwrites**: an application whose directory already holds files is skipped. Use `--app NAME` for a single application and `--snapshot ID` (with `--app`) for an older snapshot. If one step fails, fix the cause and run `vps-platform plugin run NAME restore`: it is safe to repeat, and a database that already has data is not touched.
+
+DNS must point to the new server before the HTTPS certificates can be issued. After a recovery, run `backup run` and `backup restore-test` to prove that the new server is itself a good source.
+
 ## Settings
 
 | Variable | Default | Purpose |
@@ -134,6 +155,8 @@ Migrating an existing Odoo and recovering one from backups stay in `odoo-vps`.
 Use the same values for `init` and `status`.
 
 ## Rehearsal
+
+`tests/e9-rehearsal.sh` rehearses `restore` in a container; `tests/e8-install.sh` rehearses `install.sh`.
 
 `tests/e7-odoo.sh` does the same for Odoo (create a database, sign in, restart, dump, restore).
 

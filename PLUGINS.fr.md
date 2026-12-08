@@ -8,7 +8,7 @@ Un plugin ajoute une application à la plateforme. Le socle possède Docker, le 
 
 ```text
 plugins/NOM/
-  plugin.sh      point d’entrée : `install`, `status`, `backup-paths`, et en option `prepare-backup`, `verify-restore`
+  plugin.sh      point d’entrée : `install`, `status`, `backup-paths`, et en option `prepare-backup`, `verify-restore`, `restore`
   compose.yaml   configuration Docker Compose explicite
 ```
 
@@ -39,6 +39,8 @@ Les plugins s’exécutent avec le compte opérateur, pas en root.
 `plugin install NOM [ARGS...]` transmet les arguments supplémentaires à `install` (le plugin WordPress attend un nom de site et un nom d’hôte).
 
 `plugin.sh prepare-backup` s’exécute juste avant la sauvegarde des fichiers d’une application. Il sert à écrire un export cohérent à côté des fichiers, par exemple un dump de base de données : ne sauvegardez jamais les fichiers vivants d’une base. Il sort avec 0 quand c’est fait, ou 64 quand il n’y a rien à préparer. S’il échoue, cette application n’est pas sauvegardée du tout (un ancien export n’est jamais enregistré comme s’il était actuel), et les autres applications le sont quand même. Un plugin qui veut un inventaire lisible dans l’instantané écrit `inventory.txt` dans `APP_DIR` et le déclare dans `backup-paths` ; `backup inventory NOM` l’affiche depuis le dépôt.
+
+`plugin.sh restore` s’exécute après que `vps-platform restore` a remis les fichiers de l’application sur un nouveau serveur : démarrer les services, recréer ce qui n’est pas dans la sauvegarde (pour une base, charger le dump) et publier la route. Il doit pouvoir être répété sans risque et ne jamais écraser une base qui contient déjà des données. Il sort avec 64 quand il n’y a rien à faire, auquel cas les fichiers sont seulement remis en place. `vps-platform plugin run NOM COMMANDE [ARGS]` lance n’importe quelle commande d’un plugin, par exemple pour répéter `restore`.
 
 `plugin.sh backup-paths` affiche les chemins absolus à sauvegarder, un par ligne (par exemple `APP_DIR` et un répertoire de données). Un plugin qui ne répond pas est sauvegardé en entier via son `APP_DIR`, avec un avertissement : aucune donnée n’est ignorée en silence.
 

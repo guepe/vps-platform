@@ -124,6 +124,27 @@ Vos propres addons vont dans `apps/odoo/addons` ; le filestore est dans `apps/od
 
 La migration d’un Odoo existant et sa reprise depuis des sauvegardes restent dans `odoo-vps`.
 
+## 8. Reprendre un serveur
+
+Quand un serveur est perdu, reconstruisez-le depuis le dépôt de sauvegarde sur un nouveau VPS Ubuntu 24.04 :
+
+```bash
+# 1. En root sur le nouveau VPS
+curl -fsSL https://raw.githubusercontent.com/guepe/vps-platform/main/install.sh | sudo bash
+sudo vps-platform init --user NOM --ssh-key 'ssh-ed25519 AAAA...'
+
+# 2. Avec le compte opérateur : donnez-lui les réglages du dépôt de l’ancien serveur
+vps-platform backup setup --from-file backup.env     # la copie du backup.env de l’ancien serveur
+vps-platform restore --list                          # ce que contient le dépôt
+vps-platform restore                                 # reconstruit toutes les applications
+```
+
+Il faut le `backup.env` de l’ancien serveur (mot de passe Restic et clés S3) : **gardez-en une copie hors du serveur**, car sans le mot de passe rien ne peut être relu. Il faut aussi les réglages de Caddy si vous les aviez modifiés (`caddy/settings.env` ne fait pas partie de la sauvegarde).
+
+`restore` lit le dernier instantané de chaque application dans le dépôt, remet les fichiers en place et laisse le plugin terminer : CouchDB redémarre, WordPress démarre une nouvelle MariaDB, recrée l’utilisateur de base de chaque site et importe son dump, Odoo fait de même avec PostgreSQL. Les routes publiques sont republiées. La commande **n’écrase jamais** : une application dont le répertoire contient déjà des fichiers est ignorée. `--app NOM` restaure une seule application et `--snapshot ID` (avec `--app`) un instantané plus ancien. Si une étape échoue, corrigez la cause puis lancez `vps-platform plugin run NOM restore` : on peut le répéter sans risque, et une base qui contient déjà des données n’est pas touchée.
+
+Le DNS doit pointer vers le nouveau serveur avant que les certificats HTTPS puissent être émis. Après une reprise, lancez `backup run` puis `backup restore-test` pour prouver que le nouveau serveur est lui-même une bonne source.
+
 ## Paramètres
 
 | Variable | Valeur par défaut | Rôle |
@@ -134,6 +155,8 @@ La migration d’un Odoo existant et sa reprise depuis des sauvegardes restent d
 Utilisez les mêmes valeurs pour `init` et `status`.
 
 ## Répétition
+
+`tests/e9-rehearsal.sh` répète `restore` en conteneur ; `tests/e8-install.sh` répète `install.sh`.
 
 `tests/e7-odoo.sh` fait de même pour Odoo (créer une base, se connecter, redémarrer, dump, restauration).
 

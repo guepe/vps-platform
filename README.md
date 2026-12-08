@@ -50,6 +50,7 @@ vps-platform plugin install odoo erp.example.org
 vps-platform backup setup --from-file s3.env     # S3 keys, 0600 file; creates the repository
 vps-platform backup run                          # back up every application now
 vps-platform backup restore-test                 # restore from S3 and verify, in isolation
+# on a replacement server: backup setup, then vps-platform restore (see the operator guide)
 sudo vps-platform backup schedule --user NAME    # nightly systemd timer
 ```
 
@@ -108,6 +109,7 @@ The install script only downloads the platform and links the command; it never t
 | `status` | Check that the platform is ready |
 | `plugin list \| install NAME [ARGS] \| status NAME` | Add or inspect an application |
 | `caddy publish \| unpublish \| status` | Manage public HTTPS routes |
+| `restore [--list] [--app NAME]` | Rebuild applications from the repository on a new server |
 | `backup setup \| run \| status \| inventory \| restore-test \| schedule` | Back up, inspect and prove restores |
 
 ## Roadmap
@@ -116,7 +118,7 @@ The install script only downloads the platform and links the command; it never t
 - [x] Plugin framework, Restic backup to S3, restore test, Caddy on demand
 - [x] CouchDB, WordPress and Odoo plugins
 - [x] One-line install
-- [ ] Recovery of a whole server from S3 on a replacement VPS
+- [x] Recovery of a whole server from S3 on a replacement VPS
 - [ ] Monitoring with state-change alerts and a daily report
 - [ ] WP-CLI for the WordPress sites
 - [ ] Optional access hardening (SSH, firewall, Tailscale)
