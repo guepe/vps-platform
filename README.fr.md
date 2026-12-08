@@ -1,10 +1,36 @@
-# VPS Platform
+<div align="center">
 
-[English](README.md)
+# 🗄️ VPS Platform
 
-Un socle léger pour l’auto-hébergement sur Ubuntu 24.04 avec Bash et Docker Compose. Préparez le VPS une fois, puis ajoutez les applications dont vous avez besoin.
+**Votre propre serveur, prêt en quelques minutes. Sauvegardé, et prouvé restaurable.**
 
-## Installation
+Une petite base pour l’auto-hébergement sur Ubuntu 24.04, en Bash et Docker Compose. Préparez le VPS une fois, puis ajoutez les applications dont vous avez besoin.
+
+<a href="LICENSE"><img src="https://img.shields.io/github/license/guepe/vps-platform?style=for-the-badge&labelColor=1c1f26&label=Licence&color=2a56db" alt="Licence : MIT"></a>
+<a href="https://github.com/guepe/vps-platform/stargazers"><img src="https://img.shields.io/github/stars/guepe/vps-platform?style=for-the-badge&labelColor=1c1f26&label=Étoiles&color=265a89" alt="Étoiles GitHub"></a>
+<img src="https://img.shields.io/badge/Ubuntu-24.04-e95420?style=for-the-badge&labelColor=1c1f26&logo=ubuntu&logoColor=white" alt="Ubuntu 24.04">
+<img src="https://img.shields.io/badge/ShellCheck-propre-3fb950?style=for-the-badge&labelColor=1c1f26" alt="ShellCheck propre">
+
+[English](README.md) &nbsp;·&nbsp; [Démarrage rapide](#démarrage-rapide) &nbsp;·&nbsp; [Ce qui tourne](#ce-qui-tourne) &nbsp;·&nbsp; [Fonctionnalités](#fonctionnalités) &nbsp;·&nbsp; [Commandes](#commandes) &nbsp;·&nbsp; [Feuille de route](#feuille-de-route)
+
+</div>
+
+> [!NOTE]
+> **Transparence sur l’IA :** ce projet est construit avec l’aide importante de Claude (Anthropic) : code, documentation et historique des commits. Un humain porte les décisions, relit le travail et exécute chaque répétition sur une vraie VM.
+
+## Ce qui tourne
+
+| Catégorie | Intégré |
+|---|---|
+| **Applications** | <kbd><img src="docs/icons/couchdb.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;CouchDB</kbd> <kbd><img src="docs/icons/wordpress.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;WordPress</kbd> <kbd><img src="docs/icons/odoo.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;Odoo</kbd> |
+| **Bases de données** | <kbd><img src="docs/icons/mariadb.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;MariaDB</kbd> partagée par tous les sites WordPress, <kbd><img src="docs/icons/postgresql.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;PostgreSQL</kbd> pour Odoo |
+| **Plateforme** | <kbd><img src="docs/icons/ubuntu.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;Ubuntu&nbsp;24.04</kbd> <kbd><img src="docs/icons/docker.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;Docker&nbsp;Compose</kbd> <kbd><img src="docs/icons/caddy.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;Caddy</kbd> <kbd><img src="docs/icons/gnubash.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;Bash</kbd> |
+
+**Où vont les sauvegardes :** <kbd><img src="docs/icons/s3.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;S3&nbsp;ou&nbsp;tout&nbsp;stockage&nbsp;compatible&nbsp;S3</kbd>, via Restic : chiffrées et dédupliquées, sans copie locale.
+
+La plateforme fonctionne avec **zéro application**. Chaque application est un petit plugin qui possède ses secrets, sa base et son contrôle de restauration. Voir le [guide des plugins](PLUGINS.fr.md).
+
+## Démarrage rapide
 
 Sur un VPS Ubuntu 24.04 neuf, en root :
 
@@ -13,19 +39,96 @@ curl -fsSL https://raw.githubusercontent.com/guepe/vps-platform/main/install.sh 
 sudo vps-platform init --user NOM --ssh-key 'ssh-ed25519 AAAA...'
 ```
 
-Le script ne fait que télécharger la plateforme et lier la commande `vps-platform` ; il ne touche jamais à Docker, aux utilisateurs ni aux clés. Relancez-le pour mettre à jour. Fixez une version avec `VPS_PLATFORM_REF=ETIQUETTE`. Lisez le script avant de l’envoyer à un shell : il est court.
+Puis, avec ce compte opérateur :
 
-## État du projet
+```bash
+vps-platform status                              # « Platform ready · no applications installed »
+vps-platform plugin install couchdb              # privé par défaut
+vps-platform plugin install wordpress blog blog.exemple.org
+vps-platform plugin install odoo erp.exemple.org
 
-Le premier lot livre un socle utilisable avec zéro application installée. Suivez le [guide de l’opérateur](OPERATOR.fr.md).
+vps-platform backup setup --from-file s3.env     # clés S3, fichier 0600 ; crée le dépôt
+vps-platform backup run                          # sauvegarde toutes les applications maintenant
+vps-platform backup restore-test                 # restaure depuis S3 et vérifie, en isolation
+sudo vps-platform backup schedule --user NOM     # minuteur systemd nocturne
+```
 
-- `init` prépare le compte Linux d’exploitation, Docker Compose et les répertoires de la plateforme.
-- `status` indique à l’opérateur si le socle est prêt.
+Le script d’installation ne fait que télécharger la plateforme et lier la commande ; il ne touche jamais à Docker, aux utilisateurs ni aux clés. Relancez-le pour mettre à jour, ou fixez une version avec `VPS_PLATFORM_REF=ETIQUETTE`. Lisez-le avant de l’envoyer à un shell : il est court. Le parcours complet est dans le [guide de l’opérateur](OPERATOR.fr.md).
 
-CouchDB, WordPress et Odoo sont les plugins intégrés. [Lire le plan et les critères de validation.](PLAN.fr.md)
+## Fonctionnalités
 
-[Guide des plugins](PLUGINS.fr.md) · [Décisions et reprise du projet](HANDOFF.fr.md)
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <b>D’abord zéro application</b><br>
+      <code>init</code> prépare le compte opérateur, Docker et le réseau partagé. <code>status</code> dit si le socle est prêt. Relancez les deux sans risque : clés, fichiers et permissions existants sont conservés.
+    </td>
+    <td width="50%" valign="top">
+      <b>Des plugins, un par application</b><br>
+      CouchDB, WordPress (autant de sites que voulu sur une MariaDB) et Odoo. Chaque plugin génère ses propres identifiants et dit quoi sauvegarder et comment vérifier une restauration.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>Sauvegardes directement vers S3</b><br>
+      Un instantané Restic par application, étiqueté par nom, envoyé directement au bucket. Les bases sont d’abord exportées de façon cohérente ; leurs fichiers vivants ne sont jamais copiés.
+    </td>
+    <td width="50%" valign="top">
+      <b>Des restaurations réellement testées</b><br>
+      <code>restore-test</code> récupère le dernier instantané <i>depuis le dépôt</i>, le restaure en isolation, vérifie chaque composant attendu et démarre les données dans une base jetable sans réseau.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>Caddy à la demande</b><br>
+      La première route publiée démarre Caddy avec HTTPS automatique ; le dernier retrait l’arrête. Sans route, rien n’écoute sur les ports 80 et 443.
+    </td>
+    <td width="50%" valign="top">
+      <b>Privé par défaut</b><br>
+      Un plugin ne peut publier un port que sur la boucle locale ou une adresse privée ; seul Caddy peut être public. Les secrets sont dans des fichiers <code>0600</code>, jamais dans Git, jamais affichés.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>Rien n’est ignoré en silence</b><br>
+      Une application sans instantané fait échouer le test de restauration. Un export de base en échec arrête la sauvegarde de cette application : un ancien export ne passe jamais pour l’actuel. La dernière réussite et le dernier test de restauration sont rapportés séparément.
+    </td>
+    <td width="50%" valign="top">
+      <b>Simple et vérifié</b><br>
+      Du Bash et des fichiers Compose lisibles. ShellCheck propre, idempotent, répété dans un conteneur vierge puis sur une vraie VM. Documentation en français et en anglais.
+    </td>
+  </tr>
+</table>
+
+## Commandes
+
+| Commande | Ce qu’elle fait |
+|---|---|
+| `init` | Prépare le VPS : compte opérateur, clé SSH, Docker, Restic, répertoires, réseau (sudo) |
+| `status` | Vérifie que la plateforme est prête |
+| `plugin list \| install NOM [ARGS] \| status NOM` | Ajoute ou inspecte une application |
+| `caddy publish \| unpublish \| status` | Gère les routes HTTPS publiques |
+| `backup setup \| run \| status \| inventory \| restore-test \| schedule` | Sauvegarde, inspecte et prouve les restaurations |
+
+## Feuille de route
+
+- [x] Socle avec zéro application
+- [x] Cadre des plugins, sauvegarde Restic vers S3, test de restauration, Caddy à la demande
+- [x] Plugins CouchDB, WordPress et Odoo
+- [x] Installation en une ligne
+- [ ] Reprise d’un serveur entier depuis S3 sur un VPS de remplacement
+- [ ] Surveillance avec alertes aux changements d’état et compte rendu quotidien
+- [ ] WP-CLI pour les sites WordPress
+- [ ] Durcissement facultatif de l’accès (SSH, pare-feu, Tailscale)
+
+## Documentation
+
+[Guide de l’opérateur](OPERATOR.fr.md) &nbsp;·&nbsp; [Guide des plugins](PLUGINS.fr.md) &nbsp;·&nbsp; [Plan](PLAN.fr.md) &nbsp;·&nbsp; [Décisions et reprise](HANDOFF.fr.md) &nbsp;·&nbsp; [Registre de réutilisation](REUSE.fr.md)
 
 ## Origine
 
-VPS Platform est un projet indépendant qui s’appuie sur le retour d’expérience d’[odoo-vps](https://github.com/guepe/odoo-vps). Le dépôt d’origine reste la référence pour les installations existantes et les procédures de reprise. Voir le [registre de réutilisation](REUSE.fr.md) pour ce qui a été repris.
+VPS Platform est un projet indépendant qui s’appuie sur l’expérience d’[odoo-vps](https://github.com/guepe/odoo-vps). Le dépôt précédent reste la référence pour les installations existantes et leurs procédures de reprise. Le [registre de réutilisation](REUSE.fr.md) consigne ce qui a été repris.
+
+## Licence
+
+[MIT](LICENSE)

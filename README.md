@@ -1,10 +1,36 @@
-# VPS Platform
+<div align="center">
 
-[Français](README.fr.md)
+# 🗄️ VPS Platform
 
-A small foundation for self-hosting on Ubuntu 24.04 with Bash and Docker Compose. Prepare the VPS once, then add the applications you need.
+**Your own server, ready in minutes. Backed up, and proven restorable.**
 
-## Install
+A small foundation for self-hosting on Ubuntu 24.04, in plain Bash and Docker Compose. Prepare the VPS once, then add the applications you need.
+
+<a href="LICENSE"><img src="https://img.shields.io/github/license/guepe/vps-platform?style=for-the-badge&labelColor=1c1f26&label=License&color=2a56db" alt="License: MIT"></a>
+<a href="https://github.com/guepe/vps-platform/stargazers"><img src="https://img.shields.io/github/stars/guepe/vps-platform?style=for-the-badge&labelColor=1c1f26&label=Stars&color=265a89" alt="GitHub stars"></a>
+<img src="https://img.shields.io/badge/Ubuntu-24.04-e95420?style=for-the-badge&labelColor=1c1f26&logo=ubuntu&logoColor=white" alt="Ubuntu 24.04">
+<img src="https://img.shields.io/badge/ShellCheck-clean-3fb950?style=for-the-badge&labelColor=1c1f26" alt="ShellCheck clean">
+
+[Français](README.fr.md) &nbsp;·&nbsp; [Quick start](#quick-start) &nbsp;·&nbsp; [What it runs](#what-it-runs) &nbsp;·&nbsp; [Features](#features) &nbsp;·&nbsp; [Commands](#commands) &nbsp;·&nbsp; [Roadmap](#roadmap)
+
+</div>
+
+> [!NOTE]
+> **AI disclosure:** this project is built with substantial help from Claude (Anthropic): code, documentation and commit history. A human owns the decisions, reviews the work and runs every rehearsal on a real VM.
+
+## What it runs
+
+| Category | Built in |
+|---|---|
+| **Applications** | <kbd><img src="docs/icons/couchdb.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;CouchDB</kbd> <kbd><img src="docs/icons/wordpress.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;WordPress</kbd> <kbd><img src="docs/icons/odoo.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;Odoo</kbd> |
+| **Databases** | <kbd><img src="docs/icons/mariadb.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;MariaDB</kbd> shared by all WordPress sites, <kbd><img src="docs/icons/postgresql.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;PostgreSQL</kbd> for Odoo |
+| **Platform** | <kbd><img src="docs/icons/ubuntu.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;Ubuntu&nbsp;24.04</kbd> <kbd><img src="docs/icons/docker.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;Docker&nbsp;Compose</kbd> <kbd><img src="docs/icons/caddy.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;Caddy</kbd> <kbd><img src="docs/icons/gnubash.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;Bash</kbd> |
+
+**Where backups go:** <kbd><img src="docs/icons/s3.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;S3&nbsp;or&nbsp;any&nbsp;S3-compatible&nbsp;storage</kbd>, through Restic: encrypted and deduplicated, with no local copy.
+
+The platform works with **zero applications**. Each application is a small plugin that owns its secrets, its database and its restore check. See the [plugin guide](PLUGINS.md).
+
+## Quick start
 
 On a fresh Ubuntu 24.04 VPS, as root:
 
@@ -13,19 +39,96 @@ curl -fsSL https://raw.githubusercontent.com/guepe/vps-platform/main/install.sh 
 sudo vps-platform init --user NAME --ssh-key 'ssh-ed25519 AAAA...'
 ```
 
-The script only downloads the platform and links the `vps-platform` command; it never touches Docker, users or keys. Run it again to upgrade. Pin a version with `VPS_PLATFORM_REF=TAG`. Read the script before piping it to a shell: it is short.
+Then, as that operator:
 
-## Project status
+```bash
+vps-platform status                              # "Platform ready · no applications installed"
+vps-platform plugin install couchdb              # private by default
+vps-platform plugin install wordpress blog blog.example.org
+vps-platform plugin install odoo erp.example.org
 
-The first milestone delivers a foundation that works with zero applications installed. Follow the [operator guide](OPERATOR.md).
+vps-platform backup setup --from-file s3.env     # S3 keys, 0600 file; creates the repository
+vps-platform backup run                          # back up every application now
+vps-platform backup restore-test                 # restore from S3 and verify, in isolation
+sudo vps-platform backup schedule --user NAME    # nightly systemd timer
+```
 
-- `init` prepares the Linux operator account, Docker Compose, and the platform directories.
-- `status` tells the operator whether the foundation is ready.
+The install script only downloads the platform and links the command; it never touches Docker, users or keys. Run it again to upgrade, or pin a version with `VPS_PLATFORM_REF=TAG`. Read it before piping it to a shell: it is short. The full walkthrough is in the [operator guide](OPERATOR.md).
 
-CouchDB, WordPress and Odoo are the built-in plugins. [Read the plan and acceptance criteria.](PLAN.md)
+## Features
 
-[Plugin guide](PLUGINS.md) · [Project decisions and handoff](HANDOFF.md)
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <b>Zero applications first</b><br>
+      <code>init</code> prepares the operator account, Docker and the shared network. <code>status</code> tells you if the foundation is ready. Rerun both safely: existing keys, files and permissions are kept.
+    </td>
+    <td width="50%" valign="top">
+      <b>Plugins, one per application</b><br>
+      CouchDB, WordPress (any number of sites on one MariaDB) and Odoo. Each plugin generates its own credentials and says what to back up and how to check a restore.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>Backups straight to S3</b><br>
+      One Restic snapshot per application, tagged by name, sent directly to the bucket. Databases are dumped consistently first; their live files are never copied.
+    </td>
+    <td width="50%" valign="top">
+      <b>Restores that are actually tested</b><br>
+      <code>restore-test</code> fetches the latest snapshot <i>from the repository</i>, restores it in isolation, checks every expected component, and starts the data in a throwaway database with no network.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>Caddy on demand</b><br>
+      The first published route starts Caddy with automatic HTTPS; the last removal stops it. With no route, nothing listens on ports 80 and 443.
+    </td>
+    <td width="50%" valign="top">
+      <b>Private by default</b><br>
+      A plugin may publish a port only on loopback or a private address; only Caddy may be public. Secrets live in <code>0600</code> files, are never put in Git and never printed.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>Nothing is skipped silently</b><br>
+      An application with no snapshot fails the restore test. A failed database dump stops that application's backup, so a stale dump never passes as current. The last success and the last restore test are reported separately.
+    </td>
+    <td width="50%" valign="top">
+      <b>Plain and checked</b><br>
+      Bash and Compose files you can read. ShellCheck-clean, idempotent, rehearsed in a clean container and then on a real VM. Documentation in English and French.
+    </td>
+  </tr>
+</table>
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `init` | Prepare the VPS: operator account, SSH key, Docker, Restic, directories, network (sudo) |
+| `status` | Check that the platform is ready |
+| `plugin list \| install NAME [ARGS] \| status NAME` | Add or inspect an application |
+| `caddy publish \| unpublish \| status` | Manage public HTTPS routes |
+| `backup setup \| run \| status \| inventory \| restore-test \| schedule` | Back up, inspect and prove restores |
+
+## Roadmap
+
+- [x] Foundation with zero applications
+- [x] Plugin framework, Restic backup to S3, restore test, Caddy on demand
+- [x] CouchDB, WordPress and Odoo plugins
+- [x] One-line install
+- [ ] Recovery of a whole server from S3 on a replacement VPS
+- [ ] Monitoring with state-change alerts and a daily report
+- [ ] WP-CLI for the WordPress sites
+- [ ] Optional access hardening (SSH, firewall, Tailscale)
+
+## Documentation
+
+[Operator guide](OPERATOR.md) &nbsp;·&nbsp; [Plugin guide](PLUGINS.md) &nbsp;·&nbsp; [Plan](PLAN.md) &nbsp;·&nbsp; [Decisions and handoff](HANDOFF.md) &nbsp;·&nbsp; [Reuse register](REUSE.md)
 
 ## Origins
 
-VPS Platform is an independent project that draws on the experience of [odoo-vps](https://github.com/guepe/odoo-vps). The earlier repository remains the reference for existing installations and recovery procedures. See the [reuse register](REUSE.md) for what was brought over.
+VPS Platform is an independent project that draws on the experience of [odoo-vps](https://github.com/guepe/odoo-vps). The earlier repository remains the reference for existing installations and their recovery procedures. The [reuse register](REUSE.md) records what was brought over.
+
+## License
+
+[MIT](LICENSE)
