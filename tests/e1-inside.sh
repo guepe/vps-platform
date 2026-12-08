@@ -62,6 +62,7 @@ snapshot >/tmp/before
 "${PLATFORM}" init --user "${OP}" --ssh-key /tmp/first.pub
 snapshot >/tmp/after
 if diff /tmp/before /tmp/after; then pass "second init changed nothing"; else fail "second init changed state"; fi
+if command -v bzip2 >/dev/null && command -v xz >/dev/null && command -v gzip >/dev/null; then pass "init installed the compression tools the WordPress import reads"; else fail "a compression tool is missing after init"; fi
 if [[ "$(wc -l </home/${OP}/.ssh/authorized_keys)" -eq 1 ]]; then pass "key not duplicated"; else fail "key duplicated"; fi
 
 echo "== a second key is added without removing the first"

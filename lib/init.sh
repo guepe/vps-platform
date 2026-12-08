@@ -95,6 +95,20 @@ init_ensure_restic() {
     fi
 }
 
+# Compression tools the WordPress import reads (bzip2 is not in a minimal Ubuntu).
+init_ensure_tools() {
+    local missing=() tool
+    for tool in bzip2 xz gzip; do command -v "${tool}" >/dev/null 2>&1 || missing+=("${tool}"); done
+    if [[ "${#missing[@]}" -eq 0 ]]; then
+        log "Compression tools already installed."
+        return 0
+    fi
+    apt-get update -y
+    # xz's package is xz-utils
+    apt-get install -y "${missing[@]/xz/xz-utils}"
+    log "Compression tools installed: ${missing[*]}."
+}
+
 init_ensure_docker_group() {
     local name="$1"
     if id -nG "${name}" | tr ' ' '\n' | grep -qx docker; then
@@ -150,6 +164,7 @@ cmd_init() {
     init_ensure_key "${user}" "${key}"
     init_ensure_docker
     init_ensure_restic
+    init_ensure_tools
     init_ensure_docker_group "${user}"
     docker info >/dev/null 2>&1 || die "the Docker daemon is not running."
     init_ensure_dirs "${user}"

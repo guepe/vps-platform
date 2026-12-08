@@ -205,6 +205,12 @@ ok "the previous files were moved aside, not deleted" test -f "$(find "${APP_DIR
 ok "the previous database was saved" test -s "$(find "${APP_DIR}/import-previous" -name db.sql | head -n 1)"
 has "the import tells where the previous copy is" "${out}" "import-previous"
 
+echo "-- a bzip2 dump with a bzip2 archive"
+bzip2 -c "${F}/dump.sql" >"${F}/dump.sql.bz2"
+out="$("${PLUGIN}" import gamma "${F}/dump.sql.bz2" "${F}/site.tar.bz2" --replace 2>&1)" || fail "bz2 import failed: ${out}"
+has "a bzip2 dump is read" "${out}" "dump: bzip2 -dc"
+has "and imported" "$("${PLUGIN}" wp gamma option get blogname 2>/dev/null)" Alpha
+
 echo "-- an archive with only wp-content"
 mkdir -p "${F}/wpc/wp-content/uploads"
 echo "uploaded" >"${F}/wpc/wp-content/uploads/hello.txt"
