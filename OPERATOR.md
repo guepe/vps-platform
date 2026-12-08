@@ -106,10 +106,12 @@ MariaDB has no published port: only the sites reach it, on a private network.
 ```bash
 vps-platform plugin install wordpress SITE HOST        # an empty site first
 vps-platform plugin run wordpress import SITE export.sql.gz site.tar.gz
+# an export split in two files: list the dumps in order, the archive last
+vps-platform plugin run wordpress import SITE structure.sql.bz2 data.sql.bz2 site.tar.bz2
 vps-platform plugin run wordpress wp SITE search-replace 'https://old.example' 'https://new.example' --skip-columns=guid
 ```
 
-The dump can be plain, `.gz`, `.bz2` or `.xz`, and so can the tar archive (zip is refused: convert it to tar). The formats are checked from the file contents, **before** anything is touched: a file that is not SQL, not a tar or a zip never empties a database. The import then:
+Put the files on the server where the operator can read them (for example `/home/ops/import`). The dump can be plain, `.gz`, `.bz2` or `.xz` (give several dumps, in order, when the host split the export into a structure file and a data file), and so can the tar archive (zip is refused: convert it to tar). The formats are checked from the file contents, **before** anything is touched: a file that is not SQL, not a tar or a zip never empties a database. The import then:
 
 - detects the **table prefix** of the dump (`wp_`, `xyz_`...) and keeps it in the site's settings, so backups and recoveries use it too;
 - loads the database as the **site's own database user**, without the `CREATE DATABASE`, `USE` and `DEFINER` clauses of the old host;

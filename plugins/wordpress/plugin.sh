@@ -355,7 +355,7 @@ case "${1:-}" in
         export WP_RUN_UID WP_RUN_GID
         wp_flags=()
         [[ -t 0 ]] || wp_flags=(-T)
-        site_compose "${site}" --profile cli run --rm ${wp_flags[@]+"${wp_flags[@]}"} cli wp "$@"
+        site_compose "${site}" --progress quiet --profile cli run --rm ${wp_flags[@]+"${wp_flags[@]}"} cli wp "$@"
         ;;
     import)
         # vps-platform plugin run wordpress import SITE DUMP ARCHIVE [--replace]

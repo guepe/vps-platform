@@ -106,10 +106,12 @@ MariaDB n’a aucun port publié : seuls les sites l’atteignent, sur un résea
 ```bash
 vps-platform plugin install wordpress SITE HOTE        # d’abord un site vide
 vps-platform plugin run wordpress import SITE export.sql.gz site.tar.gz
+# un export en deux fichiers : listez les dumps dans l’ordre, l’archive en dernier
+vps-platform plugin run wordpress import SITE structure.sql.bz2 data.sql.bz2 site.tar.bz2
 vps-platform plugin run wordpress wp SITE search-replace 'https://ancien.exemple' 'https://nouveau.exemple' --skip-columns=guid
 ```
 
-Le dump peut être brut, `.gz`, `.bz2` ou `.xz`, ainsi que l’archive tar (le zip est refusé : convertissez-le en tar). Les formats sont vérifiés d’après le contenu des fichiers, **avant** toute action : un fichier qui n’est pas du SQL, pas un tar, ou un zip, ne vide jamais une base. L’import :
+Déposez les fichiers sur le serveur dans un dossier lisible par l’opérateur (par exemple `/home/ops/import`). Le dump peut être brut, `.gz`, `.bz2` ou `.xz` (donnez plusieurs dumps, dans l’ordre, quand l’hébergeur a séparé l’export en un fichier de structure et un fichier de données), ainsi que l’archive tar (le zip est refusé : convertissez-le en tar). Les formats sont vérifiés d’après le contenu des fichiers, **avant** toute action : un fichier qui n’est pas du SQL, pas un tar, ou un zip, ne vide jamais une base. L’import :
 
 - détecte le **préfixe des tables** du dump (`wp_`, `xyz_`...) et le garde dans les réglages du site, donc les sauvegardes et reprises l’utilisent aussi ;
 - charge la base avec l’**utilisateur de base propre au site**, sans les clauses `CREATE DATABASE`, `USE` et `DEFINER` de l’ancien hébergeur ;
