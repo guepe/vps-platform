@@ -17,6 +17,7 @@ Usage: vps-platform restore [--list] [--app NAME] [--snapshot ID]
   --list           Show the applications in the repository and what would be restored; change nothing
   --app NAME       Restore only this application
   --snapshot ID    Restore this snapshot of the application (needs --app); default: the latest
+  --history NAME   List the snapshots of an application, including the marker of a removal
 
 Run as the operator, after 'backup setup' with the old server's repository settings.
 An application whose directory already holds files is refused, never overwritten.
@@ -24,7 +25,8 @@ USAGE
 }
 
 # restore_remote_apps: one line per application in the repository, its newest snapshot:
-# "NAME SNAPSHOT TIME". (Restic keeps the latest snapshot per set of paths, so an
+# "NAME SNAPSHOT FLAG TIME", FLAG being "removed" when that snapshot is the marker left by
+# `vps-platform remove`. (Restic keeps the latest snapshot per set of paths, so an
 # application whose paths changed can appear twice: keep only the newest.)
 restore_remote_apps() {
     restic snapshots --no-lock --host "${BACKUP_HOST}" --json |
@@ -36,7 +38,8 @@ for snap in json.load(sys.stdin):
         if tag.startswith("app:") and (tag[4:] not in newest or snap["time"] > newest[tag[4:]]["time"]):
             newest[tag[4:]] = snap
 for name in sorted(newest):
-    print(name, newest[name]["short_id"], newest[name]["time"][:19].replace("T", " "))
+    s = newest[name]
+    print(name, s["short_id"], "removed" if "removed" in (s.get("tags") or []) else "-", s["time"][:19].replace("T", " "))
 '
 }
 
@@ -113,12 +116,13 @@ restore_next_steps() {
 }
 
 cmd_restore() {
-    local only="" snap_arg="" list=0
+    local only="" snap_arg="" list=0 history=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --list) list=1; shift ;;
             --app) only="${2:-}"; shift 2 ;;
             --snapshot) snap_arg="${2:-}"; shift 2 ;;
+            --history) history="${2:-}"; shift 2 ;;
             -h | --help | help) restore_usage; return 0 ;;
             *) restore_usage >&2; die "unknown option '$1'." ;;
         esac
@@ -128,6 +132,10 @@ cmd_restore() {
     exec 9>"${BACKUP_DIR}/lock"
     flock -n 9 || die "a backup or restore is already running."
     backup_prepare
+    if [[ -n "${history}" ]]; then
+        restic snapshots --no-lock --host "${BACKUP_HOST}" --tag "app:${history}" --compact
+        return 0
+    fi
     docker info >/dev/null 2>&1 || die "Docker is not usable by this account: run init, then log in again."
 
     local lines name snap when failed=0 done_count=0 skipped=0 rc
@@ -135,8 +143,20 @@ cmd_restore() {
     [[ -n "${lines}" ]] || die "the repository holds no application snapshot for this platform."
     log "Repository: $(backup_repo_label)"
     # The list is read on its own descriptor: commands run for each application must not eat it.
-    while read -r -u 3 name snap when; do
+    while read -r -u 3 name snap flag when; do
         [[ -z "${only}" || "${only}" == "${name}" ]] || continue
+        if [[ "${flag}" == removed && -z "${snap_arg}" ]]; then
+            # Removed on purpose: not brought back unless an older snapshot is asked for by its ID.
+            if [[ "${list}" -eq 1 ]]; then
+                log "  ${name}  removed on ${when} UTC: not restored (older versions: vps-platform restore --history ${name})"
+            elif [[ -n "${only}" ]]; then
+                die "'${name}' was removed on ${when} UTC. Pick an older snapshot: vps-platform restore --history ${name}, then vps-platform restore --app ${name} --snapshot ID."
+            else
+                log "[SKIP] ${name}: removed on ${when} UTC, not restored (older versions: vps-platform restore --history ${name})."
+                skipped=$((skipped + 1))
+            fi
+            continue
+        fi
         [[ -z "${snap_arg}" ]] || snap="${snap_arg}"
         if [[ "${list}" -eq 1 ]]; then
             log "  ${name}  snapshot ${snap}  (${when} UTC)  $(restore_has_plugin "${name}" && echo plugin || echo 'no plugin: files only')"

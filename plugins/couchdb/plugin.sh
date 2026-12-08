@@ -71,6 +71,17 @@ case "${1:-}" in
         log "  public route:   vps-platform caddy publish couchdb HOST couchdb-app:5984"
         log "  admin user:     ${COUCHDB_USER} (password: ${SETTINGS})"
         ;;
+    remove-plan)
+        log "  - stop and delete the CouchDB container"
+        log "  - move its data, its settings and its administrator account to the removed folder"
+        ;;
+    remove)
+        [[ -n "${REMOVED_DIR:-}" ]] || die "couchdb: REMOVED_DIR is missing."
+        [[ ! -f "${SETTINGS}" ]] || load_settings "${SETTINGS}"
+        compose --env-file "${SETTINGS}" down >/dev/null 2>&1 || true
+        mv "${APP_DIR}" "${REMOVED_DIR}/couchdb"
+        log "couchdb: removed."
+        ;;
     backup-paths)
         printf '%s\n' "${APP_DIR}"
         ;;

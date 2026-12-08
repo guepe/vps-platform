@@ -57,7 +57,7 @@ echo "== root is refused where the platform belongs to an operator"
 OWNED="${WORK}/owned"
 mkdir -p "${OWNED}/apps"
 chown -R nobody "${OWNED}"
-for cmd in "plugin install hello" "backup run" "restore" "monitor run"; do
+for cmd in "plugin install hello" "backup run" "restore" "monitor run" "remove hello" "backup confirm-key"; do
     # shellcheck disable=SC2086
     out="$(VPS_PLATFORM_DIR="${OWNED}" "${ROOT}/bin/vps-platform" ${cmd} 2>&1 || true)"
     if [[ "${out}" == *"run this as 'nobody'"* && "${out}" == *"sudo -u nobody vps-platform ${cmd}"* ]]; then pass "'${cmd}' as root is refused, with the right command"; else fail "'${cmd}' as root: ${out}"; fi

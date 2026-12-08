@@ -219,6 +219,21 @@ case "${1:-}" in
         log "  databases:      ${dbs} (create one in the browser if there is none)"
         log "  master password: in ${SETTINGS}"
         ;;
+    remove-plan)
+        log "  - stop and delete the Odoo and PostgreSQL containers"
+        log "  - delete the PostgreSQL volume (the databases are in the final backup)"
+        log "  - unpublish the public route of Odoo, if any"
+        log "  - move the filestore, the addons, the image recipe and the settings to the removed folder"
+        ;;
+    remove)
+        [[ -n "${REMOVED_DIR:-}" ]] || die "odoo: REMOVED_DIR is missing."
+        load_settings "${SETTINGS}"
+        POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres:16}"
+        compose down -v --remove-orphans >/dev/null 2>&1 || true
+        caddy_unpublish odoo >/dev/null
+        mv "${APP_DIR}" "${REMOVED_DIR}/odoo"
+        log "odoo: removed."
+        ;;
     image-init)
         # Start an image recipe in apps/odoo/image/ (Dockerfile and addons-requirements.txt).
         [[ ! -f "${IMAGE_DIR}/Dockerfile" ]] || die "odoo: ${IMAGE_DIR}/Dockerfile already exists."

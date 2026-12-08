@@ -201,3 +201,14 @@ if "${PLUGIN}" prepare-backup >/dev/null 2>&1; then fail "prepare-backup succeed
 rc=0
 "${PLUGIN}" bogus 2>/dev/null || rc=$?
 has "unknown command exits 64" "${rc}" 64
+
+# Removal: containers and the PostgreSQL volume go, the rest is moved.
+export REMOVED_DIR="${WORK}/removed"
+mkdir -p "${REMOVED_DIR}"
+has "the plan says the databases are in the final backup" "$("${PLUGIN}" remove-plan)" "final backup"
+"${PLUGIN}" remove >/dev/null 2>&1 || fail "remove failed"
+has "no Odoo or PostgreSQL container is left" "$(docker ps -aq --filter label=com.docker.compose.project=vps-platform-odoo | wc -l | tr -d ' ')" 0
+has "the PostgreSQL volume is deleted" "$(docker volume ls -q | grep -c vps-platform-odoo_pgdata || true)" 0
+ok "the app directory is gone" test ! -d "${APP_DIR}"
+ok "the filestore is in the removed folder" test -d "${REMOVED_DIR}/odoo/filestore"
+ok "and the dumps" test -d "${REMOVED_DIR}/odoo/dumps"

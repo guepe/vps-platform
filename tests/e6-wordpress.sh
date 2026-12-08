@@ -244,3 +244,28 @@ out="$("${PLUGIN}" verify-restore 2>&1)" || fail "verify-restore failed: ${out}"
 has "the restore check reads the imported site through its prefix" "${out}" "gamma: "
 has "and finds its address" "$(grep 'gamma:' <<<"${out}")" "siteurl"
 ok "import leaves no temporary directory" test -z "$(find "${APP_DIR}" -maxdepth 1 -name 'import-tmp.*' -print -quit)"
+
+# ---------------------------------------------------------------------------
+# Removal: a site, then the whole application. Nothing is deleted, files are moved.
+# ---------------------------------------------------------------------------
+export REMOVED_DIR="${WORK}/removed"
+mkdir -p "${REMOVED_DIR}"
+has "the plan for one site names its database" "$("${PLUGIN}" remove-plan gamma)" "wp_gamma"
+out="$("${PLUGIN}" remove nosuch 2>&1 || true)"
+has "an unknown site is refused" "${out}" "no site named"
+"${PLUGIN}" prepare-backup >/dev/null 2>&1
+"${PLUGIN}" remove gamma >/dev/null 2>&1 || fail "remove of a site failed"
+has "the site container is gone" "$(docker ps -aq --filter name=vps-platform-wp-gamma | wc -l | tr -d ' ')" 0
+has "its database is dropped" "$(root_sql "SHOW DATABASES LIKE 'wp\\_gamma'")" ""
+has "and its database user" "$(root_sql "SELECT COUNT(*) FROM mysql.user WHERE user='wp_gamma'")" 0
+ok "its files are in the removed folder" test -f "${REMOVED_DIR}/gamma/site/html/wp-includes/version.php"
+ok "so is its dump" test -s "${REMOVED_DIR}/gamma/dump/db.sql"
+ok "and its previous copies from imports" test -d "${REMOVED_DIR}/gamma/import-previous"
+ok "the site is no longer in the app directory" test ! -d "${APP_DIR}/sites/gamma"
+has "the other sites are untouched" "$("${PLUGIN}" status)" "2 site(s)"
+has "and still answer" "$("${PLUGIN}" wp alpha option get blogname 2>/dev/null)" Alpha
+"${PLUGIN}" remove >/dev/null 2>&1 || fail "remove of the whole application failed"
+has "no WordPress container is left" "$(docker ps -aq --filter name=vps-platform-wp | wc -l | tr -d ' ')" 0
+has "no MariaDB container either" "$(docker ps -aq --filter name=vps-platform-wordpress-db | wc -l | tr -d ' ')" 0
+ok "the app directory is gone" test ! -d "${APP_DIR}"
+ok "the sites are in the removed folder" test -d "${REMOVED_DIR}/wordpress/sites/alpha"

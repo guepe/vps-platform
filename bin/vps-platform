@@ -15,6 +15,7 @@ Commands:
   plugin   list | install NAME [ARGS] | status NAME (run as the operator)
   caddy    publish | unpublish | status (see: vps-platform caddy help)
   monitor  run | status | setup | test | schedule (see: vps-platform monitor help)
+  remove   Take an application or one of its items out of service (see: vps-platform remove help)
   restore  Rebuild applications from the backup repository on a new server (see: vps-platform restore help)
   backup   setup | run | status | inventory | restore-test | schedule (see: vps-platform backup help)
 USAGE
@@ -52,6 +53,12 @@ case "${command}" in
         # shellcheck source=lib/backup.sh
         . "${ROOT}/lib/backup.sh"
         cmd_backup "$@"
+        ;;
+    remove)
+        require_operator
+        # shellcheck source=lib/remove.sh
+        . "${ROOT}/lib/remove.sh"
+        cmd_remove "$@"
         ;;
     monitor)
         if [[ "${1:-}" == run || "${1:-}" == setup || "${1:-}" == test ]]; then require_operator; fi

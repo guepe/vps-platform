@@ -142,6 +142,33 @@ bring_up_site() {
     fi
 }
 
+# remove_site SITE: one site out of service. Its container goes, its route and its database
+# and user are dropped, its files and dump are moved to REMOVED_DIR (nothing is deleted).
+remove_site() {
+    local site="$1" db
+    valid_site "${site}" || die "invalid site name '${site}'."
+    [[ -d "${SITES_DIR}/${site}" ]] || die "wordpress: no site named '${site}'."
+    db="$(db_name "${site}")"
+    site_compose "${site}" down >/dev/null 2>&1 || true
+    caddy_unpublish "wp-${site}" >/dev/null
+    if [[ -n "$(db_cid || true)" ]]; then
+        db_root <<SQL
+DROP DATABASE IF EXISTS \`${db}\`;
+DROP USER IF EXISTS '${db}'@'%';
+FLUSH PRIVILEGES;
+SQL
+    fi
+    mkdir -p "${REMOVED_DIR}/${site}"
+    mv "${SITES_DIR}/${site}" "${REMOVED_DIR}/${site}/site"
+    if [[ -d "${APP_DIR}/dumps/${site}" ]]; then mv "${APP_DIR}/dumps/${site}" "${REMOVED_DIR}/${site}/dump"; fi
+    for prev in "${APP_DIR}/import-previous/${site}-"*; do
+        [[ -e "${prev}" ]] || continue
+        mkdir -p "${REMOVED_DIR}/${site}/import-previous"
+        mv "${prev}" "${REMOVED_DIR}/${site}/import-previous/"
+    done
+    log "wordpress: site '${site}' removed."
+}
+
 # --- import: replace a site's database and files with those of an existing site ---
 
 # decompressor FILE: the command that reads FILE, chosen from its first bytes, not its extension.
@@ -338,6 +365,35 @@ case "${1:-}" in
             n=$((n + 1))
         done
         log "  ${n} site(s)"
+        ;;
+    remove-plan)
+        if [[ -n "${2:-}" ]]; then
+            log "  - stop and delete the container of the site '${2}'"
+            log "  - delete its database ($(db_name "${2}")) and its database user (the dump is in the final backup)"
+            log "  - unpublish its route (wp-${2}) and move its files to the removed folder"
+        else
+            log "  - stop and delete every WordPress site: $(list_sites | tr '\n' ' ')and the shared MariaDB"
+            log "  - unpublish their routes"
+            log "  - move all the files (including the MariaDB data) to the removed folder"
+        fi
+        ;;
+    remove)
+        [[ -n "${REMOVED_DIR:-}" ]] || die "wordpress: REMOVED_DIR is missing."
+        load_main
+        if [[ -n "${2:-}" ]]; then
+            remove_site "${2}"
+        else
+            remove_sites=()
+            while IFS= read -r site; do [[ -z "${site}" ]] || remove_sites+=("${site}"); done < <(list_sites)
+            for site in ${remove_sites[@]+"${remove_sites[@]}"}; do
+                site_compose "${site}" down >/dev/null 2>&1 || true
+                caddy_unpublish "wp-${site}" >/dev/null
+            done
+            db_compose down >/dev/null 2>&1 || true
+            docker network rm "${DB_NETWORK}" >/dev/null 2>&1 || true
+            mv "${APP_DIR}" "${REMOVED_DIR}/wordpress"
+            log "wordpress: removed."
+        fi
         ;;
     wp)
         # vps-platform plugin run wordpress wp SITE WP-CLI-ARGS...  (for example: wp blog plugin list)

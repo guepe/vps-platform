@@ -7,6 +7,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pass() { printf 'PASS  %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*" >&2; exit 1; }
 # has NAME TEXT PATTERN: pass when TEXT contains PATTERN
+# ok NAME COMMAND...: pass when the command succeeds
+ok() { local n="$1"; shift; if "$@"; then pass "${n}"; else fail "${n}"; fi; }
 has() { if [[ "$2" == *"$3"* ]]; then pass "$1"; else fail "$1 (got: $2)"; fi; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vps-couchdb.XXXXXX")"
@@ -73,3 +75,13 @@ docker rm -f "$(docker ps -aq --filter label=com.docker.compose.project=vps-plat
 out="$("${PLUGIN}" restore 2>&1)" || fail "restore failed: ${out}"
 has "restore starts CouchDB again" "${out}" "installed and ready"
 has "the sample record is back after the recovery" "$(curl_couch GET /vps_test/sample)" hello
+
+# Removal: the container goes, the data and settings are moved, nothing is deleted.
+export REMOVED_DIR="${WORK}/removed"
+mkdir -p "${REMOVED_DIR}"
+has "the plan says what will happen" "$("${PLUGIN}" remove-plan)" "move its data"
+"${PLUGIN}" remove >/dev/null 2>&1 || fail "remove failed"
+has "no CouchDB container is left" "$(docker ps -aq --filter label=com.docker.compose.project=vps-platform-couchdb | wc -l | tr -d ' ')" 0
+ok "the app directory is gone" test ! -d "${APP_DIR}"
+ok "the data is in the removed folder" test -d "${REMOVED_DIR}/couchdb/data"
+ok "and the settings" test -f "${REMOVED_DIR}/couchdb/settings.env"

@@ -28,6 +28,14 @@ case "${1:-}" in
     backup-paths)
         printf '%s\n' "${APP_DIR}"
         ;;
+    remove-plan)
+        log "  - (fixture) stop hello"
+        ;;
+    remove)
+        [[ -n "${REMOVED_DIR:-}" ]] || die "hello: REMOVED_DIR is missing."
+        date +%s >"${APP_DIR}/stopped-by-remove"
+        mv "${APP_DIR}" "${REMOVED_DIR}/hello"
+        ;;
     restore)
         # The platform put the files back: record that the plugin finished the job.
         [[ -f "${APP_DIR}/settings.env" ]] || die "hello: restored settings are missing."
