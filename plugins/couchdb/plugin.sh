@@ -38,7 +38,8 @@ couch_get() { # CONTAINER PATH
 }
 
 case "${1:-}" in
-    install)
+    install | restore)
+        # restore: the platform put the files back (settings, data, local.d); this starts them.
         command -v docker >/dev/null || die "Docker is not installed: run init first."
         mkdir -p "${APP_DIR}"
         load_settings "${SETTINGS}"

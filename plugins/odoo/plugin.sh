@@ -37,7 +37,14 @@ list_databases() {
 }
 
 case "${1:-}" in
-    install)
+    install | restore)
+        # restore: the platform put the files back (settings, filestore, addons, dumps).
+        # Start a new PostgreSQL with the restored password, load each dump, then start Odoo.
+        restoring=0
+        if [[ "${1}" == restore ]]; then
+            restoring=1
+            [[ -f "${SETTINGS}" && -s "${APP_DIR}/db_password" ]] || die "odoo: the restored settings or database password are missing."
+        fi
         host="${2:-}"
         [[ -z "${host}" ]] || [[ "${host}" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || die "invalid host name '${host}'."
         command -v docker >/dev/null || die "Docker is not installed: run init first."
@@ -68,6 +75,25 @@ case "${1:-}" in
         mv "${APP_DIR}/odoo.conf.tmp" "${APP_DIR}/odoo.conf"
         odoo_env
         compose_check_ports "${PLUGIN_DIR}/compose.yaml"
+        compose up -d --wait postgres >/dev/null
+        if [[ "${restoring}" -eq 1 ]]; then
+            n=0
+            for dump in "${APP_DIR}"/dumps/*.dump; do
+                [[ -s "${dump}" ]] || continue
+                db="$(basename "${dump}" .dump)"
+                if [[ -n "$(pg psql -U odoo -d postgres -AtX -c "SELECT 1 FROM pg_database WHERE datname='${db}'" </dev/null)" ]]; then
+                    log "odoo: database ${db} already exists: its dump was not loaded."
+                else
+                    pg createdb -U odoo "${db}" </dev/null
+                    pg pg_restore -U odoo --no-owner -d "${db}" <"${dump}"
+                    log "odoo: database ${db} restored from its dump."
+                fi
+                n=$((n + 1))
+            done
+            if [[ "${n}" -eq 0 ]] && grep -q '^database=' "${APP_DIR}/inventory.txt" 2>/dev/null; then
+                die "odoo: the inventory lists a database but the backup holds no dump."
+            fi
+        fi
         compose up -d --wait >/dev/null
         # Odoo reads its configuration only at start: restart it when the file changed.
         if [[ "${conf_changed}" -eq 1 && -n "$(service_cid odoo || true)" ]]; then compose restart odoo >/dev/null; fi

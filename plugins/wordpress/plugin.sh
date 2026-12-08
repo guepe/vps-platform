@@ -88,6 +88,47 @@ FLUSH PRIVILEGES;
 SQL
 }
 
+# import_dump SITE: load the site's dump, but never over a database that already has data.
+import_dump() {
+    local site="$1" db dump tables
+    db="$(db_name "${site}")"
+    dump="${APP_DIR}/dumps/${site}/db.sql"
+    [[ -s "${dump}" ]] || die "wordpress: ${site}: its database dump is missing from the backup."
+    tables="$(db_root -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='${db}'" </dev/null)"
+    if [[ "${tables}" != 0 ]]; then
+        log "wordpress: ${site}: database ${db} already has data: the dump was not imported."
+        return 0
+    fi
+    db_root "${db}" <"${dump}"
+    log "wordpress: ${site}: database restored from its dump."
+}
+
+# bring_up_site SITE HOST RESTORING: credentials, database user, (dump), container, route.
+bring_up_site() {
+    local site="$1" host="$2" restoring="$3" sdir
+    sdir="${SITES_DIR}/${site}"
+    (umask 077 && mkdir -p "${sdir}/html")
+    if [[ ! -s "${sdir}/db_password" ]]; then
+        [[ "${restoring}" -eq 0 ]] || die "wordpress: ${site}: its database password is missing from the backup."
+        (umask 077 && rand >"${sdir}/db_password")
+        log "wordpress: ${site}: database credentials created."
+    fi
+    create_db_user "${site}"
+    [[ "${restoring}" -eq 0 ]] || import_dump "${site}"
+    WP_HOST="${host}"
+    if [[ -z "${host}" && -f "${sdir}/settings.env" ]]; then settings_load "${sdir}/settings.env" "${SITE_KEYS}"; fi
+    settings_save "${sdir}/settings.env" WP_HOST
+    wp_env
+    WP_SITE="${site}" WP_SITE_DIR="${sdir}" WP_DB_NAME="$(db_name "${site}")" compose_check_ports "${PLUGIN_DIR}/site.yaml"
+    site_compose "${site}" up -d --wait >/dev/null
+    if [[ -n "${WP_HOST}" ]]; then
+        caddy_publish "wp-${site}" "${WP_HOST}" "wp-${site}:80" >/dev/null
+        log "wordpress: ${site}: ready at https://${WP_HOST} — finish the setup in the browser."
+    else
+        log "wordpress: ${site}: running, with no public route yet. Add one: plugin install wordpress ${site} HOST"
+    fi
+}
+
 case "${1:-}" in
     install)
         site="${2:-}" host="${3:-}"
@@ -96,25 +137,21 @@ case "${1:-}" in
         [[ -z "${host}" ]] || valid_host "${host}" || die "invalid host name '${host}'."
         command -v docker >/dev/null || die "Docker is not installed: run init first."
         ensure_db
-        sdir="${SITES_DIR}/${site}"
-        (umask 077 && mkdir -p "${sdir}/html")
-        if [[ ! -s "${sdir}/db_password" ]]; then
-            (umask 077 && rand >"${sdir}/db_password")
-            log "wordpress: ${site}: database credentials created."
-        fi
-        create_db_user "${site}"
-        WP_HOST="${host}"
-        if [[ -z "${host}" && -f "${sdir}/settings.env" ]]; then settings_load "${sdir}/settings.env" "${SITE_KEYS}"; fi
-        settings_save "${sdir}/settings.env" WP_HOST
-        wp_env
-        WP_SITE="${site}" WP_SITE_DIR="${sdir}" WP_DB_NAME="$(db_name "${site}")" compose_check_ports "${PLUGIN_DIR}/site.yaml"
-        site_compose "${site}" up -d --wait >/dev/null
-        if [[ -n "${WP_HOST}" ]]; then
-            caddy_publish "wp-${site}" "${WP_HOST}" "wp-${site}:80" >/dev/null
-            log "wordpress: ${site}: ready at https://${WP_HOST} — finish the setup in the browser."
-        else
-            log "wordpress: ${site}: running, with no public route yet. Add one: plugin install wordpress ${site} HOST"
-        fi
+        bring_up_site "${site}" "${host}" 0
+        ;;
+    restore)
+        # The platform put the files back (settings, sites, dumps). Start a new MariaDB,
+        # re-create each site's database user, import its dump, start the site.
+        [[ -f "${SETTINGS}" ]] || die "wordpress: the restored settings are missing."
+        command -v docker >/dev/null || die "Docker is not installed: run init first."
+        ensure_db
+        n=0
+        while IFS= read -r site; do
+            [[ -n "${site}" ]] || continue
+            bring_up_site "${site}" "" 1
+            n=$((n + 1))
+        done < <(list_sites)
+        [[ "${n}" -gt 0 ]] || die "wordpress: the restored files hold no site."
         ;;
     status)
         [[ -f "${SETTINGS}" ]] || die "wordpress is not installed."

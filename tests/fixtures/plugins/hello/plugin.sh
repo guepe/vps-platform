@@ -28,6 +28,12 @@ case "${1:-}" in
     backup-paths)
         printf '%s\n' "${APP_DIR}"
         ;;
+    restore)
+        # The platform put the files back: record that the plugin finished the job.
+        [[ -f "${APP_DIR}/settings.env" ]] || die "hello: restored settings are missing."
+        date +%s >"${APP_DIR}/recovered"
+        log "hello: recovered."
+        ;;
     prepare-backup)
         # An export written just before the backup; the flag file makes it fail.
         [[ ! -f "${APP_DIR}/fail-prepare" ]] || die "hello: cannot prepare."
