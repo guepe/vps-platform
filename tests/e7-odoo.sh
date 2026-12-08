@@ -185,6 +185,13 @@ has "the recovered instance accepts the old login" "$(login)" '"uid": 2'
 has "the record is back after the recovery" "$(psql_live "${DB}" "SELECT name FROM res_partner WHERE name='Persist Test'")" "Persist Test"
 out="$("${PLUGIN}" restore 2>&1)" || fail "second restore failed: ${out}"
 has "a second restore does not overwrite an existing database" "${out}" "already exists: its dump was not loaded"
+# A load cut short leaves a half-loaded database and its marker: the next restore loads it again.
+psql_live "${DB}" "DROP TABLE res_partner CASCADE" >/dev/null
+: >"${APP_DIR}/.restoring-${DB}"
+out="$("${PLUGIN}" restore 2>&1)" || fail "restore after an interrupted load failed: ${out}"
+has "a cut-short load is noticed" "${out}" "an earlier load of ${DB} was interrupted"
+has "and the data is all back" "$(psql_live "${DB}" "SELECT name FROM res_partner WHERE name='Persist Test'")" "Persist Test"
+ok "the marker is gone" test ! -e "${APP_DIR}/.restoring-${DB}"
 
 # The database manager's operations can be switched off from the settings (the page itself stays).
 sed -i.bak 's/^ODOO_LIST_DB=.*/ODOO_LIST_DB=no/' "${APP_DIR}/settings.env" && rm "${APP_DIR}/settings.env.bak"

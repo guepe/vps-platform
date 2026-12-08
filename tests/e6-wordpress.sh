@@ -123,6 +123,16 @@ has "both sites run again" "$("${PLUGIN}" status)" "2 site(s)"
 has "alpha has its tables again" "$(as_site alpha 'SHOW TABLES FROM wp_alpha')" wp_options
 out="$("${PLUGIN}" restore 2>&1)" || fail "second restore failed: ${out}"
 has "a second restore does not overwrite a database that has data" "${out}" "already has data: the dump was not imported"
+# An import cut short leaves a half-loaded database and its marker: the next restore loads it again.
+count_tables() { as_site alpha "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='wp_alpha'"; }
+full_tables="$(count_tables)"
+as_site alpha 'DROP TABLE wp_alpha.wp_options'
+: >"${APP_DIR}/.importing-alpha"
+out="$("${PLUGIN}" restore 2>&1)" || fail "restore after an interrupted import failed: ${out}"
+has "a cut-short import is noticed" "${out}" "an earlier import was interrupted"
+ok "and the database has all its tables again" test "$(count_tables)" = "${full_tables}"
+has "wp_options is back" "$(as_site alpha 'SHOW TABLES FROM wp_alpha')" wp_options
+ok "the marker is gone" test ! -e "${APP_DIR}/.importing-alpha"
 
 # A failed dump must stop the backup of this application.
 docker stop vps-platform-wordpress-db-mariadb-1 >/dev/null

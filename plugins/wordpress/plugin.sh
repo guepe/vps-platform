@@ -99,17 +99,26 @@ SQL
 }
 
 # import_dump SITE: load the site's dump, but never over a database that already has data.
+# A marker (not part of the backup) says an import is under way: if it is still there, the
+# earlier import was cut short, so that half-loaded database is dropped and loaded again.
 import_dump() {
-    local site="$1" db dump tables
+    local site="$1" db dump tables marker
     db="$(db_name "${site}")"
     dump="${APP_DIR}/dumps/${site}/db.sql"
+    marker="${APP_DIR}/.importing-${site}"
     [[ -s "${dump}" ]] || die "wordpress: ${site}: its database dump is missing from the backup."
     tables="$(db_root -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='${db}'" </dev/null)"
     if [[ "${tables}" != 0 ]]; then
-        log "wordpress: ${site}: database ${db} already has data: the dump was not imported."
-        return 0
+        if [[ ! -e "${marker}" ]]; then
+            log "wordpress: ${site}: database ${db} already has data: the dump was not imported."
+            return 0
+        fi
+        log "wordpress: ${site}: an earlier import was interrupted (${tables} table(s) loaded): the database is loaded again."
+        db_root -e "DROP DATABASE \`${db}\`; CREATE DATABASE \`${db}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci" </dev/null
     fi
+    : >"${marker}"
     db_root "${db}" <"${dump}"
+    rm -f "${marker}"
     log "wordpress: ${site}: database restored from its dump."
 }
 

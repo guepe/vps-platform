@@ -204,13 +204,24 @@ case "${1:-}" in
             for dump in "${APP_DIR}"/dumps/*.dump; do
                 [[ -s "${dump}" ]] || continue
                 db="$(basename "${dump}" .dump)"
+                # A marker (not part of the backup) says a load is under way: if it is still
+                # there, the earlier load was cut short and that half-loaded database is rebuilt.
+                marker="${APP_DIR}/.restoring-${db}"
                 if [[ -n "$(pg psql -U odoo -d postgres -AtX -c "SELECT 1 FROM pg_database WHERE datname='${db}'" </dev/null)" ]]; then
-                    log "odoo: database ${db} already exists: its dump was not loaded."
-                else
-                    pg createdb -U odoo "${db}" </dev/null
-                    pg pg_restore -U odoo --no-owner -d "${db}" <"${dump}"
-                    log "odoo: database ${db} restored from its dump."
+                    if [[ -e "${marker}" ]]; then
+                        log "odoo: an earlier load of ${db} was interrupted: the database is loaded again."
+                        pg dropdb --force -U odoo "${db}" </dev/null
+                    else
+                        log "odoo: database ${db} already exists: its dump was not loaded."
+                        n=$((n + 1))
+                        continue
+                    fi
                 fi
+                : >"${marker}"
+                pg createdb -U odoo "${db}" </dev/null
+                pg pg_restore -U odoo --no-owner -d "${db}" <"${dump}"
+                rm -f "${marker}"
+                log "odoo: database ${db} restored from its dump."
                 n=$((n + 1))
             done
             if [[ "${n}" -eq 0 ]] && grep -q '^database=' "${APP_DIR}/inventory.txt" 2>/dev/null; then
