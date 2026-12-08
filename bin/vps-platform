@@ -12,9 +12,9 @@ Usage: vps-platform <command>
 Commands:
   init     Prepare the VPS (run with sudo)
   status   Check that the platform is ready (run as the operator)
-  plugin   list | install NAME | status NAME (run as the operator)
+  plugin   list | install NAME [ARGS] | status NAME (run as the operator)
   caddy    publish | unpublish | status (see: vps-platform caddy help)
-  backup   setup | run | status | schedule (see: vps-platform backup help)
+  backup   setup | run | status | inventory | restore-test | schedule (see: vps-platform backup help)
 USAGE
 }
 
