@@ -145,13 +145,13 @@ case "${1:-}" in
         [[ -f "${SETTINGS}" ]] || die "wordpress: the restored settings are missing."
         command -v docker >/dev/null || die "Docker is not installed: run init first."
         ensure_db
-        n=0
-        while IFS= read -r site; do
-            [[ -n "${site}" ]] || continue
+        # Read the whole list first: docker commands in the loop would swallow a piped list.
+        restored_sites=()
+        while IFS= read -r site; do [[ -z "${site}" ]] || restored_sites+=("${site}"); done < <(list_sites)
+        [[ "${#restored_sites[@]}" -gt 0 ]] || die "wordpress: the restored files hold no site."
+        for site in "${restored_sites[@]}"; do
             bring_up_site "${site}" "" 1
-            n=$((n + 1))
-        done < <(list_sites)
-        [[ "${n}" -gt 0 ]] || die "wordpress: the restored files hold no site."
+        done
         ;;
     status)
         [[ -f "${SETTINGS}" ]] || die "wordpress is not installed."
@@ -160,8 +160,9 @@ case "${1:-}" in
         [[ -n "${cid}" && "$(docker inspect --format '{{.State.Health.Status}}' "${cid}")" == healthy ]] || die "MariaDB is not healthy."
         log "wordpress: MariaDB ready"
         n=0
-        while IFS= read -r site; do
-            [[ -n "${site}" ]] || continue
+        status_sites=()
+        while IFS= read -r site; do [[ -z "${site}" ]] || status_sites+=("${site}"); done < <(list_sites)
+        for site in ${status_sites[@]+"${status_sites[@]}"}; do
             WP_HOST=""
             settings_load "${SITES_DIR}/${site}/settings.env" "${SITE_KEYS}"
             scid="$(site_compose "${site}" ps -q wordpress 2>/dev/null || true)"
@@ -172,7 +173,7 @@ case "${1:-}" in
             [[ -z "${WP_HOST}" ]] || where="https://${WP_HOST}"
             log "  site ${site}: ready · database $(db_name "${site}") · ${where}"
             n=$((n + 1))
-        done < <(list_sites)
+        done
         log "  ${n} site(s)"
         ;;
     backup-paths)

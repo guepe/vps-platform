@@ -107,7 +107,8 @@ cmd_restore() {
     lines="$(restore_remote_apps)"
     [[ -n "${lines}" ]] || die "the repository holds no application snapshot for this platform."
     log "Repository: $(backup_repo_label)"
-    while read -r name snap when; do
+    # The list is read on its own descriptor: commands run for each application must not eat it.
+    while read -r -u 3 name snap when; do
         [[ -z "${only}" || "${only}" == "${name}" ]] || continue
         [[ -z "${snap_arg}" ]] || snap="${snap_arg}"
         if [[ "${list}" -eq 1 ]]; then
@@ -121,7 +122,7 @@ cmd_restore() {
             2) skipped=$((skipped + 1)) ;;
             *) failed=$((failed + 1)) ;;
         esac
-    done <<<"${lines}"
+    done 3<<<"${lines}"
     [[ "${list}" -eq 1 ]] && return 0
     [[ -z "${only}" || $((done_count + skipped + failed)) -gt 0 ]] || die "'${only}' is not in the repository."
     log "Recovered ${done_count} application(s); skipped ${skipped}; failed ${failed}."

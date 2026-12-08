@@ -42,6 +42,10 @@ cmd_plugin() {
             [[ $# -ge 1 ]] || die "usage: vps-platform plugin ${sub} NAME [ARGS...]"
             plugin_run "$1" "${sub}" "${@:2}"
             ;;
-        *) die "usage: vps-platform plugin list | install NAME [ARGS...] | status NAME" ;;
+        run)
+            [[ $# -ge 2 ]] || die "usage: vps-platform plugin run NAME COMMAND [ARGS...]"
+            plugin_run "$1" "$2" "${@:3}"
+            ;;
+        *) die "usage: vps-platform plugin list | install NAME [ARGS...] | status NAME | run NAME COMMAND [ARGS...]" ;;
     esac
 }

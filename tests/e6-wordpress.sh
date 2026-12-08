@@ -96,6 +96,21 @@ has "restored beta is an empty, valid site" "${out}" "beta: 0 table(s) imported,
 rm "${RESTORED_APP_DIR}/dumps/beta/db.sql"
 if "${PLUGIN}" verify-restore >/dev/null 2>&1; then fail "a restore with a missing dump was accepted"; else pass "a missing dump is refused"; fi
 
+# A replacement server: no containers, no MariaDB data. Only the backed-up files are there.
+for s in alpha beta; do docker rm -f "vps-platform-wp-${s}-wordpress-1" >/dev/null; done
+docker rm -f vps-platform-wordpress-db-mariadb-1 >/dev/null
+# Emptied, not removed: Docker Desktop on a Mac misses a bind directory recreated at once.
+find "${APP_DIR}/mariadb/data" -mindepth 1 -delete
+rm -f "${APP_DIR}/mariadb/root_password"
+export RESTORED_APP_DIR="${APP_DIR}"
+out="$("${PLUGIN}" restore 2>&1)" || fail "restore failed: ${out}"
+has "restore brings the first site back" "${out}" "wordpress: alpha: database restored from its dump"
+has "restore brings the second site back" "${out}" "wordpress: beta: database restored from its dump"
+has "both sites run again" "$("${PLUGIN}" status)" "2 site(s)"
+has "alpha has its tables again" "$(as_site alpha 'SHOW TABLES FROM wp_alpha')" wp_options
+out="$("${PLUGIN}" restore 2>&1)" || fail "second restore failed: ${out}"
+has "a second restore does not overwrite a database that has data" "${out}" "already has data: the dump was not imported"
+
 # A failed dump must stop the backup of this application.
 docker stop vps-platform-wordpress-db-mariadb-1 >/dev/null
 if "${PLUGIN}" prepare-backup >/dev/null 2>&1; then fail "prepare-backup succeeded with MariaDB down"; else pass "prepare-backup fails when MariaDB is down"; fi

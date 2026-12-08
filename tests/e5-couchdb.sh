@@ -67,3 +67,9 @@ has "restored copy answers with the sample record" "${out}" "1 database(s), 1 do
 rm -rf "${WORK}/restored/data"
 mkdir "${WORK}/restored/data"
 if "${PLUGIN}" verify-restore >/dev/null 2>&1; then fail "an empty restored copy was accepted"; else pass "an empty restored copy is refused"; fi
+
+# A replacement server: the container is gone, the backed-up files are there.
+docker rm -f "$(docker ps -aq --filter label=com.docker.compose.project=vps-platform-couchdb)" >/dev/null
+out="$("${PLUGIN}" restore 2>&1)" || fail "restore failed: ${out}"
+has "restore starts CouchDB again" "${out}" "installed and ready"
+has "the sample record is back after the recovery" "$(curl_couch GET /vps_test/sample)" hello

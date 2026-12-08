@@ -91,6 +91,17 @@ has "the restored database has its users and company" "${out}" "user(s)"
 rm "${RESTORED_APP_DIR}/dumps/${DB}.dump"
 if "${PLUGIN}" verify-restore >/dev/null 2>&1; then fail "a restore with a missing dump was accepted"; else pass "a missing dump is refused"; fi
 
+# A replacement server: no containers and no PostgreSQL volume; the backed-up files are there.
+docker ps -aq --filter label=com.docker.compose.project=vps-platform-odoo | xargs docker rm -f >/dev/null
+docker volume rm vps-platform-odoo_pgdata >/dev/null
+export RESTORED_APP_DIR="${APP_DIR}"
+out="$("${PLUGIN}" restore 2>&1)" || fail "restore failed: ${out}"
+has "restore loads the database from its dump" "${out}" "database ${DB} restored from its dump"
+has "the recovered instance accepts the old login" "$(login)" '"uid": 2'
+has "the record is back after the recovery" "$(psql_live "${DB}" "SELECT name FROM res_partner WHERE name='Persist Test'")" "Persist Test"
+out="$("${PLUGIN}" restore 2>&1)" || fail "second restore failed: ${out}"
+has "a second restore does not overwrite an existing database" "${out}" "already exists: its dump was not loaded"
+
 # The database manager's operations can be switched off from the settings (the page itself stays).
 sed -i.bak 's/^ODOO_LIST_DB=.*/ODOO_LIST_DB=no/' "${APP_DIR}/settings.env" && rm "${APP_DIR}/settings.env.bak"
 "${PLUGIN}" install >/dev/null 2>&1

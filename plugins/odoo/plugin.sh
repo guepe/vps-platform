@@ -100,7 +100,11 @@ case "${1:-}" in
         compose up -d --wait >/dev/null
         if [[ -n "${ODOO_HOST}" ]]; then
             caddy_publish odoo "${ODOO_HOST}" odoo-app:8069 >/dev/null
-            log "odoo: ready at https://${ODOO_HOST} — create the database in the browser with the master password."
+            if [[ "${restoring}" -eq 1 ]]; then
+                log "odoo: recovered and ready at https://${ODOO_HOST}"
+            else
+                log "odoo: ready at https://${ODOO_HOST} — create the database in the browser with the master password."
+            fi
         else
             log "odoo: ready at http://${ODOO_ADDRESS} (this server only). Add a public route: plugin install odoo HOST"
         fi
