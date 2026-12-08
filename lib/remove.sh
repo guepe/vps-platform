@@ -102,6 +102,15 @@ cmd_remove() {
             log "Warning: the removal marker could not be saved: a recovery would bring '${name}' back."
         fi
     fi
+    # An item (a WordPress site) leaves no marker of its own: take a new backup of the application,
+    # so that its newest snapshot no longer holds the item and a recovery does not bring it back.
+    if [[ -n "${item}" && "${backups}" -eq 1 ]]; then
+        if BACKUP_LOCK_HELD=1 backup_run --app "${name}"; then
+            log "New backup of '${name}' taken: a recovery will not bring '${item}' back."
+        else
+            log "Warning: the backup taken after the removal failed: until the next backup, a recovery would bring '${item}' back. Run: vps-platform backup run"
+        fi
+    fi
     log "'${word}' removed. Its files are in ${removed}; delete that folder when you are sure."
     [[ "${backups}" -eq 0 ]] || log "Its earlier backups stay in the repository; the retention policy cuts them down over time (vps-platform backup retention)."
 }

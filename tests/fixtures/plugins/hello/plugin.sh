@@ -41,11 +41,16 @@ case "${1:-}" in
         rm -f "${APP_DIR}/outdated"
         ;;
     remove-plan)
-        [[ -z "${2:-}" ]] || exit 65   # no items
+        [[ -z "${2:-}" || "${HELLO_ITEMS:-0}" == 1 ]] || exit 65   # items only when a test asks for them
+        [[ -z "${2:-}" ]] || log "  - (fixture) remove the item ${2}"
         log "  - (fixture) stop hello"
         ;;
     remove)
-        [[ -z "${2:-}" ]] || exit 65   # no items
+        if [[ -n "${2:-}" ]]; then
+            [[ "${HELLO_ITEMS:-0}" == 1 ]] || exit 65   # items only when a test asks for them
+            mv "${APP_DIR}/items/${2}" "${REMOVED_DIR}/${2}"
+            exit 0
+        fi
         [[ -n "${REMOVED_DIR:-}" ]] || die "hello: REMOVED_DIR is missing."
         date +%s >"${APP_DIR}/stopped-by-remove"
         mv "${APP_DIR}" "${REMOVED_DIR}/hello"
