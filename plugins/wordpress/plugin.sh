@@ -159,29 +159,45 @@ decompressor() {
     printf '%s' "${command}"
 }
 
-# import_site SITE DUMP ARCHIVE REPLACE
+# import_site SITE ARCHIVE REPLACE DUMP...   (several dumps are applied in the given order,
+# for example an export split into a structure file and a data file)
 # The backticks in the sed and grep patterns are literal SQL identifiers.
 # shellcheck disable=SC2016
 import_site() {
-    local site="$1" dump="$2" archive="$3" replace="$4"
+    local site="$1" archive="$2" replace="$3"
+    shift 3
+    local dumps=("$@") dump
     local sdir="${SITES_DIR}/${site}" db password cmd tables prefix tmp prev src version signature
-    local reader=() areader=()
+    local areader=() reader=() formats=""
     valid_site "${site}" || die "invalid site name '${site}'."
     [[ -d "${sdir}/html" ]] || die "wordpress: no site named '${site}'. Create it first: plugin install wordpress ${site} [HOST]"
-    [[ -f "${dump}" ]] || die "dump not found: ${dump}"
+    for dump in "${dumps[@]}"; do [[ -f "${dump}" ]] || die "dump not found: ${dump}"; done
     [[ -f "${archive}" ]] || die "archive not found: ${archive}"
     db="$(db_name "${site}")"
 
     # Formats are checked BEFORE anything is touched: an unreadable file must never empty a database.
-    cmd="$(decompressor "${dump}")" || exit 1
-    read -ra reader <<<"${cmd}"
+    for dump in "${dumps[@]}"; do
+        cmd="$(decompressor "${dump}")" || exit 1
+        read -ra reader <<<"${cmd}"
+        formats="${formats}${formats:+, }${reader[*]}"
+        signature="$({ "${reader[@]}" "${dump}" 2>/dev/null || true; } | head -c 4096 | tr -dc '\0' | wc -c | tr -d ' ')"
+        [[ "${signature}" == 0 ]] || die "${dump} does not look like an SQL dump (binary content after decompression)."
+    done
     cmd="$(decompressor "${archive}")" || exit 1
     read -ra areader <<<"${cmd}"
-    signature="$({ "${reader[@]}" "${dump}" 2>/dev/null || true; } | head -c 4096 | tr -dc '\0' | wc -c | tr -d ' ')"
-    [[ "${signature}" == 0 ]] || die "${dump} does not look like an SQL dump (binary content after decompression)."
     signature="$({ "${areader[@]}" "${archive}" 2>/dev/null || true; } | head -c 263 | tail -c 6 | tr -d '\0 ')"
     [[ "${signature}" == ustar ]] || die "${archive} is not a tar archive (.tar, .tar.gz, .tar.bz2 or .tar.xz)."
-    log "wordpress: ${site}: formats recognised (dump: ${reader[*]}, archive: ${areader[*]})."
+    log "wordpress: ${site}: formats recognised (${#dumps[@]} dump(s): ${formats}; archive: ${areader[*]})."
+
+    # dump_stream: every dump, decompressed, one after the other.
+    dump_stream() {
+        local d c r
+        for d in "${dumps[@]}"; do
+            c="$(decompressor "${d}")"
+            read -ra r <<<"${c}"
+            "${r[@]}" "${d}"
+        done
+    }
 
     load_main
     [[ -n "$(db_cid || true)" ]] || die "wordpress: MariaDB is not running."
@@ -191,14 +207,14 @@ import_site() {
     fi
 
     # The table prefix must be the one of the original site.
-    prefix="$({ "${reader[@]}" "${dump}" | grep -m1 -oE 'CREATE TABLE `[A-Za-z0-9_]*options`' | sed -E 's/CREATE TABLE `(.*)options`/\1/'; } || true)"
+    prefix="$({ dump_stream | grep -m1 -oE 'CREATE TABLE `[A-Za-z0-9_]*options`' | sed -E 's/CREATE TABLE `(.*)options`/\1/'; } || true)"
     if [[ -n "${prefix}" ]]; then
         log "wordpress: ${site}: table prefix of the dump: ${prefix}"
     else
         prefix="$(site_prefix "${site}")"
         log "wordpress: ${site}: no table prefix found in the dump, keeping ${prefix}"
     fi
-    if { "${reader[@]}" "${dump}" | grep -qiE 'ENGINE=(MyISAM|Aria)'; } 2>/dev/null; then
+    if { dump_stream | grep -qiE 'ENGINE=(MyISAM|Aria)'; } 2>/dev/null; then
         log "wordpress: ${site}: warning: the dump has non-transactional tables (MyISAM or Aria)."
     fi
 
@@ -236,7 +252,7 @@ SQL
     create_db_user "${site}"
     password="$(cat "${sdir}/db_password")"
     log "wordpress: ${site}: importing the database."
-    if ! { "${reader[@]}" "${dump}" | sed -E -e '/^(CREATE DATABASE|USE) /d' -e 's/DEFINER=`[^`]*`@`[^`]*`//g' |
+    if ! { dump_stream | sed -E -e '/^(CREATE DATABASE|USE) /d' -e 's/DEFINER=`[^`]*`@`[^`]*`//g' |
         MYSQL_PWD="${password}" docker exec -i -e MYSQL_PWD "$(db_cid)" mariadb -u"${db}" "${db}"; }; then
         log "wordpress: ${site}: the database import failed."
         db_root <<SQL
@@ -349,9 +365,11 @@ case "${1:-}" in
         for a in "$@"; do
             if [[ "${a}" == --replace ]]; then replace=1; else import_args+=("${a}"); fi
         done
-        [[ "${#import_args[@]}" -eq 3 ]] || die "usage: vps-platform plugin run wordpress import SITE DUMP.sql[.gz|.bz2|.xz] ARCHIVE.tar[.gz|.bz2|.xz] [--replace]"
+        [[ "${#import_args[@]}" -ge 3 ]] || die "usage: vps-platform plugin run wordpress import SITE DUMP.sql[.gz|.bz2|.xz] [MORE-DUMPS...] ARCHIVE.tar[.gz|.bz2|.xz] [--replace]"
         command -v docker >/dev/null || die "Docker is not installed: run init first."
-        import_site "${import_args[0]}" "${import_args[1]}" "${import_args[2]}" "${replace}"
+        # SITE, then one or more dumps, then the archive last.
+        import_dumps=("${import_args[@]:1:$((${#import_args[@]} - 2))}")
+        import_site "${import_args[0]}" "${import_args[$((${#import_args[@]} - 1))]}" "${replace}" "${import_dumps[@]}"
         ;;
     backup-paths)
         printf '%s\n' "${APP_DIR}/settings.env" "${SITES_DIR}" "${APP_DIR}/dumps" "${APP_DIR}/inventory.txt"

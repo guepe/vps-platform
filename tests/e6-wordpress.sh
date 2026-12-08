@@ -208,8 +208,21 @@ has "the import tells where the previous copy is" "${out}" "import-previous"
 echo "-- a bzip2 dump with a bzip2 archive"
 bzip2 -c "${F}/dump.sql" >"${F}/dump.sql.bz2"
 out="$("${PLUGIN}" import gamma "${F}/dump.sql.bz2" "${F}/site.tar.bz2" --replace 2>&1)" || fail "bz2 import failed: ${out}"
-has "a bzip2 dump is read" "${out}" "dump: bzip2 -dc"
+has "a bzip2 dump is read" "${out}" "1 dump(s): bzip2 -dc"
 has "and imported" "$("${PLUGIN}" wp gamma option get blogname 2>/dev/null)" Alpha
+
+echo "-- an export split in a structure file and a data file, in different formats"
+mdump() { docker exec vps-platform-wordpress-db-mariadb-1 sh -c 'MYSQL_PWD="$(cat /run/secrets/mariadb_root_password)" exec mariadb-dump -uroot --single-transaction "$@"' sh "$@" wp_alpha; }
+mdump --no-data | sed 's/wp_/xyz_/g' | bzip2 -c >"${F}/structure.sql.bz2"
+mdump --no-create-info | sed 's/wp_/xyz_/g' | gzip -c >"${F}/data.sql.gz"
+out="$("${PLUGIN}" import gamma "${F}/structure.sql.bz2" "${F}/data.sql.gz" "${F}/site.tar.bz2" --replace 2>&1)" || fail "split import failed: ${out}"
+has "both dumps are recognised" "${out}" "2 dump(s): bzip2 -dc, gzip -dc"
+has "the prefix is found in the structure file" "${out}" "table prefix of the dump: xyz_"
+has "the data of the second file arrived" "$("${PLUGIN}" wp gamma option get blogname 2>/dev/null)" Alpha
+has "the posts arrived too" "$("${PLUGIN}" wp gamma post list --field=ID 2>/dev/null)" "1"
+out="$("${PLUGIN}" import gamma "${F}/structure.sql.bz2" "${F}/missing.sql" "${F}/site.tar.bz2" --replace 2>&1 || true)"
+has "a missing second dump is reported before anything changes" "${out}" "dump not found"
+has "and the site is intact" "$("${PLUGIN}" wp gamma option get blogname 2>/dev/null)" Alpha
 
 echo "-- an archive with only wp-content"
 mkdir -p "${F}/wpc/wp-content/uploads"
