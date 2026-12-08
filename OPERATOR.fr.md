@@ -4,6 +4,8 @@
 
 Préparez un VPS Ubuntu 24.04 vierge, puis vérifiez qu’il est prêt. Aucune application n’est installée à cette étape.
 
+> **Qui lance quoi.** `init` et les commandes `schedule` demandent root (`sudo`). Tout le reste se lance avec le compte **opérateur** créé par `init`. En root, `status`, `plugin list|status` et `plugin run wordpress wp ...` fonctionnent, mais les commandes qui écrivent (`plugin install`, `backup run`, `restore`, `monitor run`...) refusent et affichent la commande à utiliser, par exemple `sudo -u ops vps-platform backup run` : des fichiers et conteneurs créés par root ne pourraient plus être modifiés ensuite par l’opérateur.
+
 ## 1. Initialiser le VPS
 
 Copiez ce dépôt sur le serveur, puis lancez `init` en administrateur avec le nom du compte opérateur et sa clé publique SSH :
