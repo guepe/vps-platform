@@ -22,11 +22,11 @@ A small foundation for self-hosting on Ubuntu 24.04, in plain Bash and Docker Co
 
 | Category | Built in |
 |---|---|
-| **Applications** | <kbd><img src="docs/icons/couchdb.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;CouchDB</kbd> <kbd><img src="docs/icons/wordpress.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;WordPress</kbd> <kbd><img src="docs/icons/odoo.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;Odoo</kbd> |
-| **Databases** | <kbd><img src="docs/icons/mariadb.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;MariaDB</kbd> shared by all WordPress sites, <kbd><img src="docs/icons/postgresql.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;PostgreSQL</kbd> for Odoo |
-| **Platform** | <kbd><img src="docs/icons/ubuntu.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;Ubuntu&nbsp;24.04</kbd> <kbd><img src="docs/icons/docker.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;Docker&nbsp;Compose</kbd> <kbd><img src="docs/icons/caddy.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;Caddy</kbd> <kbd><img src="docs/icons/gnubash.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;Bash</kbd> |
+| **Applications** | <kbd><img src="docs/assets/couchdb.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;CouchDB</kbd> <kbd><img src="docs/assets/wordpress.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;WordPress</kbd> <kbd><img src="docs/assets/odoo.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;Odoo</kbd> |
+| **Databases** | <kbd><img src="docs/assets/mariadb.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;MariaDB</kbd> shared by all WordPress sites, <kbd><img src="docs/assets/postgresql.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;PostgreSQL</kbd> for Odoo |
+| **Platform** | <kbd><img src="docs/assets/ubuntu.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;Ubuntu&nbsp;24.04</kbd> <kbd><img src="docs/assets/docker.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;Docker&nbsp;Compose</kbd> <kbd><img src="docs/assets/caddy.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;Caddy</kbd> <kbd><img src="docs/assets/gnubash.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;Bash</kbd> |
 
-**Where backups go:** <kbd><img src="docs/icons/s3.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;S3&nbsp;or&nbsp;any&nbsp;S3-compatible&nbsp;storage</kbd>, through Restic: encrypted and deduplicated, with no local copy.
+**Where backups go:** <kbd><img src="docs/assets/s3.svg" alt="" width="20" height="20" align="absmiddle">&nbsp;S3&nbsp;or&nbsp;any&nbsp;S3-compatible&nbsp;storage</kbd>, through Restic: encrypted and deduplicated, with no local copy.
 
 The platform works with **zero applications**. Each application is a small plugin that owns its secrets, its database and its restore check. See the [plugin guide](PLUGINS.md).
 
