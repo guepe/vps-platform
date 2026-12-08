@@ -23,16 +23,20 @@ An application whose directory already holds files is refused, never overwritten
 USAGE
 }
 
-# restore_remote_apps: one line per application in the repository: "NAME SNAPSHOT TIME".
+# restore_remote_apps: one line per application in the repository, its newest snapshot:
+# "NAME SNAPSHOT TIME". (Restic keeps the latest snapshot per set of paths, so an
+# application whose paths changed can appear twice: keep only the newest.)
 restore_remote_apps() {
-    restic snapshots --no-lock --host "${BACKUP_HOST}" --latest 1 --group-by tags --json |
+    restic snapshots --no-lock --host "${BACKUP_HOST}" --json |
         python3 -I -c '
 import json, sys
-for group in json.load(sys.stdin):
-    for snap in group.get("snapshots", []):
-        for tag in snap.get("tags") or []:
-            if tag.startswith("app:"):
-                print(tag[4:], snap["short_id"], snap["time"][:19].replace("T", " "))
+newest = {}
+for snap in json.load(sys.stdin):
+    for tag in snap.get("tags") or []:
+        if tag.startswith("app:") and (tag[4:] not in newest or snap["time"] > newest[tag[4:]]["time"]):
+            newest[tag[4:]] = snap
+for name in sorted(newest):
+    print(name, newest[name]["short_id"], newest[name]["time"][:19].replace("T", " "))
 '
 }
 

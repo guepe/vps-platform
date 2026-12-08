@@ -42,6 +42,20 @@ mkdir -p "${APPS}/orphan"
 echo "orphan data" >"${APPS}/orphan/db.sql"
 SECRET_BEFORE="$(cat "${APPS}/hello/settings.env")"
 "${P}" backup run >/dev/null 2>&1
+
+# The same application saved twice with different paths (as when its plugin changes):
+# Restic keeps both as "latest", the list must show only the newest.
+mkdir -p "${APPS}/twice"
+echo one >"${APPS}/twice/a.txt"
+"${P}" backup run >/dev/null 2>&1
+echo two >"${APPS}/twice/b.txt"
+rm "${APPS}/twice/a.txt"
+"${P}" backup run >/dev/null 2>&1
+RESTIC_PASSWORD="$(sed -n 's/^RESTIC_PASSWORD=//p' "${VPS_PLATFORM_DIR}/backup/backup.env")"
+export RESTIC_REPOSITORY="${WORK}/repo" RESTIC_PASSWORD
+restic backup --quiet --tag app:twice --host vps-platform "${APPS}/twice/b.txt"
+unset RESTIC_REPOSITORY RESTIC_PASSWORD
+rm -rf "${APPS}/twice"
 cp "${VPS_PLATFORM_DIR}/backup/backup.env" "${WORK}/old-backup.env"
 
 echo "== a new server: nothing but the repository settings"
@@ -55,6 +69,7 @@ out="$("${P}" restore --list 2>&1)"
 has "list shows hello" "${out}" "hello  snapshot"
 has "list shows orphan as files only" "${out}" "orphan"
 has "list says which one has no plugin" "${out}" "no plugin: files only"
+if [[ "$(grep -c '^  twice ' <<<"${out}")" == 1 ]]; then pass "an application saved under different paths is listed once"; else fail "twice listed: ${out}"; fi
 ok "list changes nothing" test -z "$(ls -A "${APPS}")"
 
 echo "== recover"
@@ -62,7 +77,7 @@ out="$("${P}" restore 2>&1)"
 has "hello is recovered and started by its plugin" "${out}" "[ok]   hello"
 has "its plugin step ran" "${out}" "hello: recovered."
 has "orphan comes back as files, with a warning" "${out}" "[WARN] orphan"
-has "the summary counts both" "${out}" "Recovered 2 application(s); skipped 0; failed 0."
+has "the summary counts all three" "${out}" "Recovered 3 application(s); skipped 0; failed 0."
 has "hello data is back" "$(cat "${APPS}/hello/data.txt")" "hello data"
 has "orphan data is back" "$(cat "${APPS}/orphan/db.sql")" "orphan data"
 has "the credentials are the old ones" "$(cat "${APPS}/hello/settings.env")" "${SECRET_BEFORE}"
@@ -76,7 +91,7 @@ echo "newer" >"${APPS}/hello/data.txt"
 out="$("${P}" restore 2>&1 || true)"
 has "an existing application is skipped" "${out}" "[SKIP] hello"
 has "its newer data is untouched" "$(cat "${APPS}/hello/data.txt")" "newer"
-has "the summary counts the skips" "${out}" "skipped 2"
+has "the summary counts the skips" "${out}" "skipped 3"
 
 echo "== one application, and a bad name"
 rm -rf "${APPS}/hello"
