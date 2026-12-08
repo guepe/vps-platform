@@ -156,7 +156,7 @@ You need the old server's `backup.env` (the Restic password and the S3 keys): **
 
 `restore` reads each application's latest snapshot from the repository, puts the files back and lets the plugin finish: CouchDB starts again, WordPress starts a new MariaDB, re-creates each site's database user and imports its dump, Odoo does the same with PostgreSQL. Public routes are published again. It **never overwrites**: an application whose directory already holds files is skipped. Use `--app NAME` for a single application and `--snapshot ID` (with `--app`) for an older snapshot. If one step fails, fix the cause and run `vps-platform plugin run NAME restore`: it is safe to repeat, and a database that already has data is not touched.
 
-DNS must point to the new server before the HTTPS certificates can be issued. After a recovery, run `backup run` and `backup restore-test` to prove that the new server is itself a good source.
+`restore` ends with the list of what a recovery does not bring back and that is still missing on this server: the nightly backup and monitor timers (`sudo vps-platform backup schedule --user NAME`, `sudo vps-platform monitor schedule --user NAME`), the monitor settings and Telegram token, the Caddy settings, and the DNS of the published hosts. Nothing is listed that already exists. DNS must point to the new server before the HTTPS certificates can be issued. After a recovery, run `backup run` and `backup restore-test` to prove that the new server is itself a good source.
 
 ## 9. Monitor
 

@@ -85,6 +85,33 @@ restore_one() {
     log "[ok]   ${name}: snapshot ${snap} restored from $(backup_repo_label) and started."
 }
 
+# restore_next_steps: what a recovery does not bring back, and only what is really missing here.
+restore_next_steps() {
+    local who steps=() f
+    who="$(id -un)"
+    [[ -f /etc/systemd/system/vps-platform-backup.timer ]] ||
+        steps+=("sudo vps-platform backup schedule --user ${who}     # nightly backup and monthly restore test")
+    [[ -f /etc/systemd/system/vps-platform-monitor.timer ]] ||
+        steps+=("sudo vps-platform monitor schedule --user ${who}    # checks every 5 minutes")
+    [[ -f "${PLATFORM_DIR}/monitor/settings.env" ]] ||
+        steps+=("vps-platform monitor setup --from-file FILE         # thresholds and Telegram are not in the backup")
+    if [[ ! -f "${PLATFORM_DIR}/caddy/settings.env" ]]; then
+        for f in "${PLATFORM_DIR}/caddy/routes.d"/*.caddy; do
+            [[ -e "${f}" ]] || continue
+            steps+=("create ${PLATFORM_DIR}/caddy/settings.env if you used CADDY_EMAIL or CADDY_TLS_INTERNAL (not in the backup)")
+            break
+        done
+    fi
+    for f in "${PLATFORM_DIR}/caddy/routes.d"/*.caddy; do
+        [[ -e "${f}" ]] || continue
+        steps+=("point the DNS of the published hosts at this server so HTTPS certificates can be issued")
+        break
+    done
+    [[ "${#steps[@]}" -gt 0 ]] || return 0
+    log "Next steps on this server:"
+    for f in "${steps[@]}"; do log "  - ${f}"; done
+}
+
 cmd_restore() {
     local only="" snap_arg="" list=0
     while [[ $# -gt 0 ]]; do
@@ -126,5 +153,6 @@ cmd_restore() {
     [[ "${list}" -eq 1 ]] && return 0
     [[ -z "${only}" || $((done_count + skipped + failed)) -gt 0 ]] || die "'${only}' is not in the repository."
     log "Recovered ${done_count} application(s); skipped ${skipped}; failed ${failed}."
+    [[ "${done_count}" -eq 0 ]] || restore_next_steps
     [[ "${failed}" -eq 0 ]] || die "${failed} application(s) could not be recovered."
 }

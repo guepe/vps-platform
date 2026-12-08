@@ -156,7 +156,7 @@ Il faut le `backup.env` de l’ancien serveur (mot de passe Restic et clés S3) 
 
 `restore` lit le dernier instantané de chaque application dans le dépôt, remet les fichiers en place et laisse le plugin terminer : CouchDB redémarre, WordPress démarre une nouvelle MariaDB, recrée l’utilisateur de base de chaque site et importe son dump, Odoo fait de même avec PostgreSQL. Les routes publiques sont republiées. La commande **n’écrase jamais** : une application dont le répertoire contient déjà des fichiers est ignorée. `--app NOM` restaure une seule application et `--snapshot ID` (avec `--app`) un instantané plus ancien. Si une étape échoue, corrigez la cause puis lancez `vps-platform plugin run NOM restore` : on peut le répéter sans risque, et une base qui contient déjà des données n’est pas touchée.
 
-Le DNS doit pointer vers le nouveau serveur avant que les certificats HTTPS puissent être émis. Après une reprise, lancez `backup run` puis `backup restore-test` pour prouver que le nouveau serveur est lui-même une bonne source.
+`restore` se termine par la liste de ce qu’une reprise ne ramène pas et qui manque encore sur ce serveur : les minuteurs de sauvegarde nocturne et de surveillance (`sudo vps-platform backup schedule --user NOM`, `sudo vps-platform monitor schedule --user NOM`), les réglages de la surveillance et le jeton Telegram, les réglages de Caddy, et le DNS des hôtes publiés. Rien n’est listé qui existe déjà. Le DNS doit pointer vers le nouveau serveur avant que les certificats HTTPS puissent être émis. Après une reprise, lancez `backup run` puis `backup restore-test` pour prouver que le nouveau serveur est lui-même une bonne source.
 
 ## 9. Surveillance
 
