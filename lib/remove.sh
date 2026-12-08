@@ -102,5 +102,5 @@ cmd_remove() {
         fi
     fi
     log "'${word}' removed. Its files are in ${removed}; delete that folder when you are sure."
-    [[ "${backups}" -eq 0 ]] || log "Its earlier backups stay in the repository (retention is not managed yet)."
+    [[ "${backups}" -eq 0 ]] || log "Its earlier backups stay in the repository; the retention policy cuts them down over time (vps-platform backup retention)."
 }

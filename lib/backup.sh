@@ -213,6 +213,11 @@ backup_retention_values() {
     [[ "${BACKUP_KEEP_DAILY}" -ge 1 ]] || die "BACKUP_KEEP_DAILY must be at least 1: the newest snapshot of each application is always kept."
 }
 
+# backup_unlock_stale: pruning needs the repository to itself, and a crashed backup can leave a lock
+# behind. `restic unlock` removes only locks that are stale (not refreshed for 30 minutes); the lock
+# of a backup that is really running, here or elsewhere, is left alone.
+backup_unlock_stale() { restic unlock --quiet 2>/dev/null || true; }
+
 # backup_retention [--dry-run]: forget what the policy no longer keeps, then prune.
 backup_retention() {
     local dry=0
@@ -230,6 +235,7 @@ backup_retention() {
     backup_prepare
     backup_retention_values
     local args=(--host "${BACKUP_HOST}" --group-by tags --keep-daily "${BACKUP_KEEP_DAILY}" --keep-weekly "${BACKUP_KEEP_WEEKLY}" --keep-monthly "${BACKUP_KEEP_MONTHLY}")
+    backup_unlock_stale
     log "Retention: the last ${BACKUP_KEEP_DAILY} daily, ${BACKUP_KEEP_WEEKLY} weekly and ${BACKUP_KEEP_MONTHLY} monthly snapshots of each application."
     if [[ "${dry}" -eq 1 ]]; then
         restic forget --dry-run "${args[@]}"
@@ -292,6 +298,7 @@ backup_run() {
         # Retention only after a full run that succeeded: a failure or a partial run prunes nothing.
         if [[ "${failed}" -eq 0 && -z "${only}" ]]; then
             RETENTION_LAST_RUN="$(date -u +%FT%TZ)"
+            backup_unlock_stale
             if (backup_retention_values && restic forget --prune --quiet --host "${BACKUP_HOST}" --group-by tags \
                 --keep-daily "${BACKUP_KEEP_DAILY}" --keep-weekly "${BACKUP_KEEP_WEEKLY}" --keep-monthly "${BACKUP_KEEP_MONTHLY}"); then
                 RETENTION_LAST_RESULT="ok"
