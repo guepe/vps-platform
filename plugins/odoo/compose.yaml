@@ -1,0 +1,87 @@
+# Odoo with its own PostgreSQL. PostgreSQL has no published port and keeps its
+# data in a Docker volume that is NOT backed up (a live copy of database files
+# is not consistent): the plugin writes a dump per database before each backup.
+# Odoo runs as the operator so the backup can read the filestore. It listens on
+# the host's loopback only (ODOO_ADDRESS); a public route goes through Caddy
+# under the alias odoo-app.
+name: vps-platform-odoo
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:?}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: odoo
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U odoo -d postgres"]
+      start_period: 20s
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      database: {}
+
+  odoo:
+    image: ${ODOO_IMAGE:?}
+    restart: unless-stopped
+    user: "${ODOO_UID:?}:${ODOO_GID:?}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      HOME: /var/lib/odoo
+      HOST: postgres
+      USER: odoo
+      PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    ports:
+      - "${ODOO_ADDRESS:-127.0.0.1:8069}:8069"
+    volumes:
+      - type: bind
+        source: ${ODOO_APP_DIR:?}/filestore
+        target: /var/lib/odoo
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${ODOO_APP_DIR}/addons
+        target: /mnt/extra-addons
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${ODOO_APP_DIR}/odoo.conf
+        target: /etc/odoo/odoo.conf
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8069/web/health')\""]
+      start_period: 40s
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      database: {}
+      proxy:
+        aliases:
+          - odoo-app
+
+secrets:
+  db_password:
+    file: ${ODOO_APP_DIR}/db_password
+
+volumes:
+  pgdata:
+
+networks:
+  database:
+    internal: true
+  proxy:
+    external: true
+    name: ${ODOO_PROXY_NETWORK:?}
