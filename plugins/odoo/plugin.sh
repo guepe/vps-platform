@@ -287,11 +287,13 @@ case "${1:-}" in
         exec "$0" install
         ;;
     remove-plan)
+        [[ -z "${2:-}" ]] || exit 65   # no items: only the whole application can be removed
         log "  - stop and delete the Odoo and PostgreSQL containers"
         log "  - delete the PostgreSQL volume (the databases are in the final backup)"
         log "  - unpublish the public route of Odoo, if any"
         ;;
     remove)
+        [[ -z "${2:-}" ]] || exit 65   # no items: only the whole application can be removed
         [[ -n "${REMOVED_DIR:-}" ]] || die "odoo: REMOVED_DIR is missing."
         load_settings "${SETTINGS}"
         POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres:16}"

@@ -87,9 +87,11 @@ case "${1:-}" in
         exec "$0" install
         ;;
     remove-plan)
+        [[ -z "${2:-}" ]] || exit 65   # no items: only the whole application can be removed
         log "  - stop and delete the CouchDB container"
         ;;
     remove)
+        [[ -z "${2:-}" ]] || exit 65   # no items: only the whole application can be removed
         [[ -n "${REMOVED_DIR:-}" ]] || die "couchdb: REMOVED_DIR is missing."
         [[ ! -f "${SETTINGS}" ]] || load_settings "${SETTINGS}"
         compose --env-file "${SETTINGS}" down >/dev/null 2>&1 || true

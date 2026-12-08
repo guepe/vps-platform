@@ -57,6 +57,7 @@ cmd_remove() {
         rc=0
         plugin_run "${name}" remove-plan ${item:+"${item}"} >/dev/null 2>&1 || rc=$?
         [[ "${rc}" -ne 64 ]] || die "the '${name}' plugin cannot be removed by the platform."
+        [[ "${rc}" -ne 65 ]] || die "'${name}' has no items, so '${item}' means nothing to it. To remove the whole application: vps-platform remove ${name}"
     fi
 
     if [[ "${confirm}" != "${word}" ]]; then

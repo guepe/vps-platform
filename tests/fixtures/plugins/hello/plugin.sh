@@ -41,9 +41,11 @@ case "${1:-}" in
         rm -f "${APP_DIR}/outdated"
         ;;
     remove-plan)
+        [[ -z "${2:-}" ]] || exit 65   # no items
         log "  - (fixture) stop hello"
         ;;
     remove)
+        [[ -z "${2:-}" ]] || exit 65   # no items
         [[ -n "${REMOVED_DIR:-}" ]] || die "hello: REMOVED_DIR is missing."
         date +%s >"${APP_DIR}/stopped-by-remove"
         mv "${APP_DIR}" "${REMOVED_DIR}/hello"
