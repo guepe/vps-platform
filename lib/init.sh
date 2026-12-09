@@ -9,10 +9,11 @@
 
 init_usage() {
     cat <<USAGE
-Usage: sudo vps-platform init --user NAME --ssh-key KEY [--dry-run]
+Usage: sudo vps-platform init --user NAME --ssh-key KEY [--sudo] [--dry-run]
 
   --user NAME      Linux operator account to create or reuse
   --ssh-key KEY    SSH public key: path to a .pub file, or the key itself
+  --sudo           Also give the operator passwordless sudo (off by default)
   --dry-run        List what would be done, change nothing (no sudo needed)
 USAGE
 }
@@ -169,12 +170,13 @@ init_ensure_network() {
 }
 
 cmd_init() {
-    local user="" key_source="" INIT_DRY=0
+    local user="" key_source="" INIT_DRY=0 want_sudo=0
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --user) user="${2:-}"; shift 2 ;;
             --ssh-key) key_source="${2:-}"; shift 2 ;;
             --dry-run) INIT_DRY=1; shift ;;
+            --sudo) want_sudo=1; shift ;;
             -h | --help) init_usage; return 0 ;;
             *) init_usage >&2; die "unknown option '$1'." ;;
         esac
@@ -198,6 +200,17 @@ cmd_init() {
     [[ "${INIT_DRY}" -eq 1 ]] || docker info >/dev/null 2>&1 || die "the Docker daemon is not running."
     init_ensure_dirs "${user}"
     init_ensure_network
+    if [[ "${want_sudo}" -eq 1 ]]; then
+        # shellcheck source=lib/harden.sh
+        . "${ROOT}/lib/harden.sh"
+        if [[ "${INIT_DRY}" -eq 0 ]]; then
+            harden_sudo --user "${user}" --apply
+        elif id "${user}" >/dev/null 2>&1; then
+            harden_sudo --user "${user}"
+        else
+            log "Would give '${user}' passwordless sudo."
+        fi
+    fi
 
     log ""
     if [[ "${INIT_DRY}" -eq 1 ]]; then
