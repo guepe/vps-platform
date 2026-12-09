@@ -14,7 +14,9 @@ Copiez ce dépôt sur le serveur, puis lancez `init` en administrateur avec le n
 sudo bin/vps-platform init --user ops --ssh-key ~/.ssh/id_ed25519.pub
 ```
 
-`--ssh-key` accepte un chemin vers un fichier `.pub` ou la clé elle-même. `init` :
+`--ssh-key` accepte un chemin vers un fichier `.pub` ou la clé elle-même. Pour voir ce que `init` ferait sans rien changer, ajoutez `--dry-run` (pas besoin de `sudo`) : chaque étape est listée « Would … » ou « … kept as is ».
+
+`init` :
 
 - crée le compte Linux, ou le réutilise s’il existe, et autorise la clé ;
 - installe Docker et Compose s’ils manquent, et ajoute le compte au groupe `docker` ;

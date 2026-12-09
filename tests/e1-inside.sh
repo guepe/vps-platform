@@ -40,6 +40,17 @@ out="$("${PLATFORM}" init --user "${OP}" --ssh-key 'not-a-key' 2>&1 || true)"
 if [[ "${out}" == *'not a valid SSH public key'* ]]; then pass "invalid key rejected"; else fail "invalid key accepted: ${out}"; fi
 id "${OP}" >/dev/null 2>&1 && fail "account created by rejected runs"
 
+echo "== init --dry-run on a blank server lists the actions and changes nothing"
+out="$(su nobody -s /bin/bash -c "${PLATFORM} init --user ${OP} --ssh-key /tmp/first.pub --dry-run" 2>&1)" || fail "dry run failed: ${out}"
+for want in "Would create operator account '${OP}'" "Would authorize the SSH key" "Would install Docker" \
+    "Would install Restic" "Would create directory /opt/vps-platform" "Dry run: nothing was changed"; do
+    if [[ "${out}" == *"${want}"* ]]; then pass "dry run says: ${want}"; else fail "dry run lacks '${want}': ${out}"; fi
+done
+id "${OP}" >/dev/null 2>&1 && fail "dry run created the account"
+command -v docker >/dev/null 2>&1 && fail "dry run installed Docker"
+[[ ! -e /opt/vps-platform ]] || fail "dry run created the data directory"
+pass "dry run changed nothing"
+
 echo "== first init (installs Docker; the daemon cannot auto-start without systemd)"
 "${PLATFORM}" init --user "${OP}" --ssh-key /tmp/first.pub 2>&1 | tail -4 || true
 echo "== start dockerd by hand, as systemd would on a VM"
@@ -56,6 +67,10 @@ echo "== init completes"
 echo "== status as the operator"
 as_op "${PLATFORM} status" | tee /tmp/status.out
 if grep -qx 'Platform ready · no applications installed' /tmp/status.out; then pass "status reports ready with zero applications"; else fail "unexpected status output"; fi
+
+echo "== init --dry-run on a finished server has nothing to do"
+out="$("${PLATFORM}" init --user "${OP}" --ssh-key /tmp/first.pub --dry-run 2>&1)"
+if [[ "${out}" == *"Would "* ]]; then fail "dry run plans work on a finished server: ${out}"; else pass "nothing to do on a finished server"; fi
 
 echo "== init again: identity, keys, permissions, configuration unchanged"
 snapshot >/tmp/before

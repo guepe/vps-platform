@@ -10,7 +10,7 @@ usage() {
 Usage: vps-platform <command>
 
 Commands:
-  init     Prepare the VPS (run with sudo)
+  init     Prepare the VPS (run with sudo; --dry-run lists the steps)
   status   Check that the platform is ready (run as the operator)
   plugin   list | install NAME [ARGS] | status NAME (run as the operator)
   caddy    publish | unpublish | status (see: vps-platform caddy help)
