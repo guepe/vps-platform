@@ -237,7 +237,11 @@ case "${1:-}" in
             if [[ "${restoring}" -eq 1 ]]; then
                 log "odoo: recovered and ready at https://${ODOO_HOST}"
             else
-                log "odoo: ready at https://${ODOO_HOST} — create the database in the browser with the master password."
+                if [[ -n "$(list_databases || true)" ]]; then
+                    log "odoo: ready at https://${ODOO_HOST}"
+                else
+                    log "odoo: ready at https://${ODOO_HOST} — create the database in the browser with the master password."
+                fi
             fi
         else
             log "odoo: ready at http://${ODOO_ADDRESS} (this server only). Add a public route: plugin install odoo HOST"
