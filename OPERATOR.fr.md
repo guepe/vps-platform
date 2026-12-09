@@ -287,6 +287,19 @@ Sans `--confirm` rien ne change : la plateforme décrit ce qu’elle ferait et a
 
 Retirer une application entière enregistre aussi un petit **marqueur** dans le dépôt, pour qu’un `vps-platform restore` ultérieur ne la ramène pas : `restore --list` la montre comme retirée, et `restore --history NOM` liste ses instantanés, dont chacun peut encore être restauré avec `restore --app NOM --snapshot ID`. Retirer un seul site WordPress n’a pas besoin de marqueur : la plateforme fait une nouvelle sauvegarde de WordPress juste après le retrait : son instantané le plus récent ne contient plus le site, et une reprise ne le ramène pas. Seul WordPress a des éléments : `remove odoo foo` ou `remove couchdb foo` est refusé (ces applications partent entières, avec `remove NOM`). Les instantanés antérieurs de ce que vous avez retiré restent dans le dépôt et ne sont réduits que par la politique de rétention (voir « Rétention » dans la partie sauvegarde), qui garde les derniers jours de chaque application : retirer quelque chose ici ne l’efface pas des sauvegardes sur le moment.
 
+## 12. Durcir l’accès (facultatif)
+
+`harden` durcit l’accès au serveur lui-même, une étape à la fois. Une étape montre son plan et ne change rien sans `--apply`, et refuse dès qu’elle risque de vous verrouiller dehors.
+
+```bash
+sudo vps-platform harden status                       # ce que sshd applique maintenant
+sudo vps-platform harden ssh --user ops               # le plan
+sudo vps-platform harden ssh --user ops --apply       # interdit mot de passe et connexion root
+sudo vps-platform harden ssh --undo --apply           # remet comme avant
+```
+
+`harden ssh` exige une clé autorisée valide pour l’opérateur nommé et, pour interdire la connexion root, un droit `sudo` pour cet opérateur (ou `--keep-root-key` pour laisser root entrer avec une clé seulement). Il écrit `/etc/ssh/sshd_config.d/00-vps-platform.conf`, lu avant les fichiers de cloud-init, lance `sshd -t`, vérifie que le réglage est bien celui que sshd applique, puis seulement recharge SSH. Au moindre échec, le fichier est retiré. Gardez une seconde session ouverte et reconnectez-vous en opérateur avant de fermer la première.
+
 ## Paramètres
 
 | Variable | Valeur par défaut | Rôle |
