@@ -216,7 +216,7 @@ lacks "update prints no Compose progress lines" "${out}" " Container "
 has "PostgreSQL now runs the new image" "$(docker inspect "$(docker ps -q --filter label=com.docker.compose.project=vps-platform-odoo --filter label=com.docker.compose.service=postgres)" --format '{{.Image}}')" "${new_id}"
 has "the data survived (the volume is kept)" "$(psql_live "${DB}" "SELECT name FROM res_partner WHERE name='Persist Test'")" "Persist Test"
 has "Odoo still signs in" "$(login)" '"uid": 2'
-docker tag "${orig_id}" postgres:16
+docker tag "${orig_id}" postgres:16 2>/dev/null || true
 has "the update itself pinned the recipe to the current base image" "$(grep -m1 '^FROM' "${APP_DIR}/image/Dockerfile")" "@sha256:"
 out="$("${PLUGIN}" image-update 2>&1)" || fail "image-update failed: ${out}"
 has "image-update then has nothing to do" "${out}" "already pinned to the current odoo:19.0"

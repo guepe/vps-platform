@@ -28,13 +28,27 @@ update_has_plugin() {
 }
 
 
+# update_previous_tag REF: where the image an update replaces is kept. Docker's containerd image
+# store deletes an image as soon as nothing uses it and no tag points to it, so the ID alone is
+# not a way back: the old image is tagged vps-platform-previous:REF (one per image, the latest).
+update_previous_tag() {
+    printf 'vps-platform-previous:%s' "$(printf '%s' "$1" | tr -c 'A-Za-z0-9_.-' '-')"
+}
+
 # update_way_back APP REF OLD: the command that puts the previous image back. OLD is an image ID
-# (kept on this server until you prune images) or, for an image recipe, "recipe:sha256:DIGEST" (the
-# base image the recipe was pinned to). Restore the final backup too if the data was changed.
+# or, for an image recipe, "recipe:sha256:DIGEST" (the base image the recipe was pinned to).
+# Restore the final backup too if the data was changed.
 update_way_back() {
-    local app="$1" ref="$2" old="$3"
+    local app="$1" ref="$2" old="$3" keep
     case "${old}" in
-        sha256:*) log "       to go back: docker tag ${old} ${ref} && vps-platform plugin run ${app} update" ;;
+        sha256:*)
+            keep="$(update_previous_tag "${ref}")"
+            if docker image inspect "${keep}" >/dev/null 2>&1 </dev/null; then
+                log "       to go back: docker tag ${keep} ${ref} && vps-platform plugin run ${app} update"
+            else
+                log "       the previous image of ${ref} is no longer on this server: pin an older version of it instead."
+            fi
+            ;;
         recipe:sha256:*) log "       to go back: vps-platform plugin run ${app} image-rollback ${old#recipe:}" ;;
     esac
 }
@@ -118,6 +132,8 @@ cmd_update() {
         fi
         for c in "${changed[@]}"; do
             IFS='|' read -r ref old new <<<"${c}"
+            # keep the image about to be replaced, so there is something to go back to
+            case "${old}" in sha256:*) docker tag "${old}" "$(update_previous_tag "${ref}")" >/dev/null 2>&1 </dev/null || true ;; esac
             printf '%s %s %s %s -> %s\n' "$(date -u +%FT%TZ)" "${app}" "${ref}" "${old}" "${new}" >>"${PLATFORM_DIR}/updates.log"
         done
         rc=0

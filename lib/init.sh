@@ -7,6 +7,9 @@
 # (MIT, https://github.com/guepe/odoo-vps). Unlike the original, it does not
 # copy root's authorized_keys, upgrade packages or configure a firewall.
 
+# 1 = list what would be done and change nothing (set by cmd_init; 0 when a function is called on its own)
+INIT_DRY="${INIT_DRY:-0}"
+
 init_usage() {
     cat <<USAGE
 Usage: sudo vps-platform init --user NAME --ssh-key KEY [--sudo] [--dry-run]

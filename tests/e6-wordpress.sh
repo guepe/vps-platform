@@ -278,7 +278,7 @@ has "MariaDB now runs the new image" "$(docker inspect vps-platform-wordpress-db
 has "the sites still read their data" "$("${PLUGIN}" wp alpha option get blogname 2>/dev/null)" Alpha
 has "all the sites are running" "$("${PLUGIN}" status)" "3 site(s)"
 ok "nothing is behind afterwards" test -z "$("${PLUGIN}" outdated)"
-docker tag "${orig_id}" mariadb:11.4
+docker tag "${orig_id}" mariadb:11.4 2>/dev/null || true
 
 # ---------------------------------------------------------------------------
 # Removal: a site, then the whole application. Nothing is deleted, files are moved.

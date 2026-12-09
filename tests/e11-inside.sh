@@ -28,6 +28,8 @@ if [[ "\$1" == pull ]]; then
     [[ "\${ref}" == *broken* ]] && exit 1
     exit 0
 fi
+if [[ "\$1" == tag ]]; then echo "\$2 \$3" >>/tmp/tagged; exit 0; fi
+if [[ "\$1 \$2" == "image inspect" ]]; then grep -q " \$3\\$" /tmp/tagged 2>/dev/null; exit \$?; fi
 exec ${REAL_DOCKER} "\$@"
 STUB
 chmod +x /usr/local/bin/docker
@@ -80,7 +82,8 @@ printf 'fixture/two:2 sha256:cccc sha256:dddd\n' >"${APPS}/hello/outdated"
 touch "${APPS}/hello/fail-update"
 out="$("${P}" update 2>&1 || true)"
 has "the failure is reported" "${out}" "[FAIL] hello: it is not healthy after the update"
-has "with the way back" "${out}" "docker tag sha256:cccc fixture/two:2"
+has "with the way back" "${out}" "docker tag vps-platform-previous:fixture-two-2 fixture/two:2"
+has "the old image was kept under that tag before the update" "$(cat /tmp/tagged)" "sha256:cccc vps-platform-previous:fixture-two-2"
 rm -f "${APPS}/hello/fail-update" "${APPS}/hello/outdated"
 
 echo "== an image recipe: the way back is the base image it was pinned to"

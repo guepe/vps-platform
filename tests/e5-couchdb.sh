@@ -91,7 +91,7 @@ cid="$(docker ps -q --filter label=com.docker.compose.project=vps-platform-couch
 has "CouchDB now runs the new image" "$(docker inspect "${cid}" --format '{{.Image}}')" "${new_id}"
 has "the data survived the update" "$(curl_couch GET /vps_test/sample)" hello
 ok "nothing is behind afterwards" test -z "$("${PLUGIN}" outdated)"
-docker tag "${orig_id}" couchdb:3
+docker tag "${orig_id}" couchdb:3 2>/dev/null || true # the containerd image store drops the replaced image
 
 # Removal: the container goes, the data and settings are moved, nothing is deleted.
 export REMOVED_DIR="${WORK}/removed"
