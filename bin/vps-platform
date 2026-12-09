@@ -18,6 +18,7 @@ Commands:
   update   Bring the images up to date, with a backup first (see: vps-platform update help)
   remove   Take an application or one of its items out of service (see: vps-platform remove help)
   restore  Rebuild applications from the backup repository on a new server (see: vps-platform restore help)
+  harden   Optional access hardening, one step at a time (see: vps-platform harden help)
   backup   setup | run | status | inventory | restore-test | schedule (see: vps-platform backup help)
 USAGE
 }
@@ -78,6 +79,11 @@ case "${command}" in
         # shellcheck source=lib/restore.sh
         . "${ROOT}/lib/restore.sh"
         cmd_restore "$@"
+        ;;
+    harden)
+        # shellcheck source=lib/harden.sh
+        . "${ROOT}/lib/harden.sh"
+        cmd_harden "$@"
         ;;
     -h | --help | help | "") usage ;;
     *) usage >&2; die "unknown command '${command}'." ;;

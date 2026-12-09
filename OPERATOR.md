@@ -287,6 +287,19 @@ Without `--confirm` nothing changes: the platform describes what it would do and
 
 Removing a whole application also saves a small **marker** in the repository, so a later `vps-platform restore` does not bring it back: `restore --list` shows it as removed, and `restore --history NAME` lists its snapshots, any of which can still be restored with `restore --app NAME --snapshot ID`. Removing one WordPress site needs no marker: the platform takes a new backup of WordPress right after the removal, so its newest snapshot no longer contains the site and a recovery does not bring it back. Only WordPress has items: `remove odoo foo` or `remove couchdb foo` is refused (these applications go whole, with `remove NAME`). The earlier snapshots of what you removed stay in the repository and are only cut down by the retention policy (see "Retention" in the backup section), which keeps the last few days of each application: removing something here does not erase it from the backups at once.
 
+## 12. Harden access (optional)
+
+`harden` hardens the server's own access, one step at a time. A step shows its plan and changes nothing unless you add `--apply`, and it refuses whenever it could lock you out.
+
+```bash
+sudo vps-platform harden status                       # what sshd applies now
+sudo vps-platform harden ssh --user ops               # the plan
+sudo vps-platform harden ssh --user ops --apply       # forbid passwords and root login
+sudo vps-platform harden ssh --undo --apply           # put it back
+```
+
+`harden ssh` needs a valid authorized key for the named operator and, to forbid root login, a `sudo` right for that operator (or `--keep-root-key` to let root in with a key only). It writes `/etc/ssh/sshd_config.d/00-vps-platform.conf`, which is read before cloud-init's files, runs `sshd -t`, checks that the setting is really the one sshd applies, and only then reloads SSH. If anything fails, the file is taken back. Keep a second session open and log in again as the operator before closing the first.
+
 ## Settings
 
 | Variable | Default | Purpose |
