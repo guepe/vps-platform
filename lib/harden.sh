@@ -45,8 +45,11 @@ harden_sshd() {
 
 # The value sshd would use for a keyword, for a given user.
 harden_effective() {
-    local keyword="$1" user="${2:-root}"
-    sshd -T -C "user=${user},host=localhost,addr=127.0.0.1" 2>/dev/null | awk -v k="${keyword}" '$1 == k { print $2; exit }'
+    local keyword="$1" user="${2:-root}" all
+    # read it all first: stopping the reader early would kill sshd with SIGPIPE, which
+    # `pipefail` turns into a silent exit of the whole command
+    all="$(sshd -T -C "user=${user},host=localhost,addr=127.0.0.1" 2>/dev/null || true)"
+    awk -v k="${keyword}" '$1 == k && !found { print $2; found = 1 }' <<<"${all}"
 }
 
 # Does the user have at least one valid authorized key (the file sshd reads)?
@@ -69,7 +72,9 @@ harden_user_has_key() {
 
 harden_user_has_sudo() {
     local user="$1"
-    id -nG "${user}" 2>/dev/null | tr ' ' '\n' | grep -qx -e sudo -e admin && return 0
+    local groups
+    groups="$(id -nG "${user}" 2>/dev/null || true)"
+    [[ " ${groups} " == *" sudo "* || " ${groups} " == *" admin "* ]] && return 0
     grep -qsE "^[[:space:]]*${user}[[:space:]]+ALL" /etc/sudoers /etc/sudoers.d/* 2>/dev/null
 }
 
@@ -129,6 +134,8 @@ harden_ssh() {
     want="$(printf '# Written by vps-platform harden ssh. Remove with: vps-platform harden ssh --undo\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin %s\n' "${root_mode}")"
     if [[ -f "${HARDEN_SSH_FILE}" ]] && [[ "$(cat "${HARDEN_SSH_FILE}")" == "${want}" ]]; then
         log "SSH already hardened by ${HARDEN_SSH_FILE}: kept as is."
+        # a reload is harmless and makes sure an earlier, interrupted run took effect
+        [[ "${apply}" -eq 0 ]] || harden_reload_ssh
         return 0
     fi
 
@@ -389,7 +396,9 @@ harden_status() {
     done
     [[ "${found}" -eq 1 ]] || log "sudo: nothing set by vps-platform"
     if harden_ts_connected; then log "Tailscale: connected ($(tailscale ip -4 | head -1))"; else log "Tailscale: not connected"; fi
-    if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then log "Firewall: UFW active"; else log "Firewall: UFW not active"; fi
+    local ufw_state=""
+    ! command -v ufw >/dev/null 2>&1 || ufw_state="$(ufw status 2>/dev/null || true)"
+    if [[ "${ufw_state}" == *"Status: active"* ]]; then log "Firewall: UFW active"; else log "Firewall: UFW not active"; fi
     if command -v fail2ban-client >/dev/null 2>&1 && fail2ban-client status sshd >/dev/null 2>&1; then log "Fail2ban: sshd jail active"; else log "Fail2ban: sshd jail not active"; fi
 }
 

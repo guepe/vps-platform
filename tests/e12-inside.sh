@@ -67,6 +67,22 @@ out="$($H harden ssh --user ops --apply 2>&1 || true)"
 if [[ "${out}" == *'taken back'* ]]; then pass "refused when not effective"; else fail "${out}"; fi
 if [[ ! -e "${CONF}" ]]; then pass "our file removed again"; else fail "file left behind"; fi
 
+echo "== a long sshd -T output does not stop the command (SIGPIPE under pipefail)"
+rm -f /etc/ssh/sshd_config.d/00-aaa.conf
+mkdir -p /tmp/bigsshd
+cat >/tmp/bigsshd/sshd <<'F'
+#!/usr/bin/env bash
+for a in "$@"; do [[ "$a" == -T ]] && yes 'zzzz yyyy' | head -300000; done
+exec /usr/sbin/sshd "$@"
+F
+chmod +x /tmp/bigsshd/sshd
+set -o pipefail
+out="$(PATH=/tmp/bigsshd:${PATH} $H harden ssh --user ops --apply 2>&1)" || fail "apply died silently: ${out}"
+if [[ "${out}" == *'SSH hardened'* && -f "${CONF}" ]]; then pass "apply completes with a long sshd -T output"; else fail "${out}"; fi
+out="$(PATH=/tmp/bigsshd:${PATH} $H harden status 2>&1)"
+if [[ "${out}" == *'passwordauthentication no'* ]]; then pass "status reads it too"; else fail "${out}"; fi
+$H harden ssh --undo --apply >/dev/null
+
 echo "== sudo (US 7.4)"
 useradd --create-home --shell /bin/bash dev
 out="$($H harden sudo --user dev 2>&1)"
