@@ -312,6 +312,7 @@ sudo vps-platform harden firewall --close-public-ssh --confirm close-ssh --apply
 - `harden sudo` writes `/etc/sudoers.d/90-vps-platform-NAME`, checked by `visudo -c`. It is off by default; `--undo --apply` removes it.
 - `harden tailscale` installs Tailscale from its official repository if needed. The auth key is typed hidden (or read from `--auth-key-file`), kept in a `0600` file, never printed, and deleted afterwards. The host name is validated.
 - `harden firewall` allows SSH, HTTP and HTTPS **before** switching UFW on, denies the rest, and sets a Fail2ban jail for SSH (Tailscale addresses are never banned). Closing the public SSH port needs Tailscale connected and `--confirm close-ssh`; SSH then stays open on the Tailscale interface only. Ports published by Docker bypass UFW: the platform publishes only Caddy's 80 and 443.
+- To open the public SSH port again (from the console or over Tailscale): `sudo ufw delete allow in on tailscale0 to any port 22 proto tcp` then `sudo ufw allow 22/tcp`. Fail2ban bans an address after 5 failed logins; `sudo fail2ban-client unban ADDRESS` lifts it.
 - A sensible order on a new server: `init --sudo`, `harden tailscale`, check you can log in over the tailnet, `harden ssh`, `harden firewall`, then `--close-public-ssh` if you want.
 
 ## Settings
