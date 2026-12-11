@@ -115,7 +115,8 @@ Le script d’installation ne fait que télécharger la plateforme et lier la co
 
 | Commande | Ce qu’elle fait |
 |---|---|
-| `init` | Prépare le VPS : compte opérateur, clé SSH, Docker, Restic, répertoires, réseau (sudo) |
+| `init [--sudo] [--dry-run]` | Prépare le VPS (sudo) : compte opérateur, clé SSH, Docker, Restic, répertoires, réseau ; sudo sans mot de passe facultatif ; aperçu sans modification ni sudo |
+| `harden status \| ssh \| sudo \| tailscale \| firewall` | Durcissement facultatif de l’accès : plan d’abord, changements uniquement avec `--apply` (voir le guide opérateur) |
 | `status` | Vérifie que la plateforme est prête |
 | `plugin list \| install NOM [ARGS] \| status NOM \| run NOM COMMANDE` | Ajoute, inspecte ou pilote une application (par exemple `run wordpress wp SITE plugin list`, `run wordpress import SITE dump.sql.gz site.tar.gz`) |
 | `caddy publish \| unpublish \| status` | Gère les routes HTTPS publiques |
@@ -137,7 +138,12 @@ Le script d’installation ne fait que télécharger la plateforme et lier la co
 - [x] Surveillance avec alertes aux changements d’état et compte rendu quotidien
 - [x] WP-CLI pour les sites WordPress
 - [x] Mises à jour, retrait et copie prouvée du mot de passe Restic
-- [ ] Durcissement facultatif de l’accès (SSH, pare-feu, Tailscale)
+- [x] Durcissement facultatif de l’accès (SSH, sudo, pare-feu, Fail2ban, Tailscale) ; validation de bout en bout sur VM encore à consigner
+- [x] Aperçu de l’initialisation avec `init --dry-run`
+
+La [release v0.1.0](https://github.com/guepe/vps-platform/releases/tag/v0.1.0) est publiée.
+L’installateur cible toujours `main` par défaut ; utiliser `VPS_PLATFORM_REF=v0.1.0` pour choisir le tag.
+Voir [la passation](HANDOFF.fr.md#contrôles-de-clôture-v010) pour les contrôles exécutés et les répétitions restantes.
 
 ## Documentation
 

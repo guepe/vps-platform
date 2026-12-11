@@ -115,7 +115,8 @@ The install script only downloads the platform and links the command; it never t
 
 | Command | What it does |
 |---|---|
-| `init` | Prepare the VPS: operator account, SSH key, Docker, Restic, directories, network (sudo) |
+| `init [--sudo] [--dry-run]` | Prepare the VPS (sudo): operator account, SSH key, Docker, Restic, directories, network; optional passwordless sudo; preview without changes or sudo |
+| `harden status \| ssh \| sudo \| tailscale \| firewall` | Optional access hardening: plan first, changes only with `--apply` (see the operator guide) |
 | `status` | Check that the platform is ready |
 | `plugin list \| install NAME [ARGS] \| status NAME \| run NAME COMMAND` | Add, inspect or drive an application (for example `run wordpress wp SITE plugin list`, `run wordpress import SITE dump.sql.gz site.tar.gz`) |
 | `caddy publish \| unpublish \| status` | Manage public HTTPS routes |
@@ -137,7 +138,12 @@ The install script only downloads the platform and links the command; it never t
 - [x] Monitoring with state-change alerts and a daily report
 - [x] WP-CLI for the WordPress sites
 - [x] Updates, removal and a proven copy of the Restic password
-- [ ] Optional access hardening (SSH, firewall, Tailscale)
+- [x] Optional access hardening (SSH, sudo, firewall, Fail2ban, Tailscale); end-to-end VM acceptance still to record
+- [x] Initialization preview with `init --dry-run`
+
+The [v0.1.0 release](https://github.com/guepe/vps-platform/releases/tag/v0.1.0) is published.
+The installer still defaults to `main`; use `VPS_PLATFORM_REF=v0.1.0` to select the tag.
+See [the handoff](HANDOFF.md#v010-closure-checks) for checks run and outstanding rehearsals.
 
 ## Documentation
 
