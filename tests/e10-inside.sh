@@ -30,12 +30,22 @@ chmod +x /usr/local/bin/docker
 W="$(mktemp -d)"
 # Fake Telegram: records every request body.
 cat >"${W}/tg.py" <<'PY'
-import http.server, sys
+import http.server, sys, pathlib, socket
 class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
         open(sys.argv[1], "a").write(self.path + " " + body + "\n")
-        self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
+        mode = pathlib.Path(sys.argv[2]).read_text().strip()
+        if mode == "disconnect":
+            self.connection.shutdown(socket.SHUT_RDWR); self.connection.close(); return
+        code = 500 if mode == "http-error" or (mode == "disk-fail" and "disk" in body) else 200
+        reply = {
+            "api-error": b'{"ok":false,"description":"secret response must stay hidden"}',
+            "malformed": b'not JSON: secret response must stay hidden',
+            "empty": b'',
+            "wrong-type": b'{"ok":"true"}',
+        }.get(mode, b'{"ok":true}')
+        self.send_response(code); self.end_headers(); self.wfile.write(reply)
     def log_message(self, *a): pass
 http.server.HTTPServer(("127.0.0.1", 8099), H).serve_forever()
 PY
@@ -54,7 +64,8 @@ srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
 srv.serve_forever()
 PY
 TG="${W}/telegram.log"; : >"${TG}"
-python3 "${W}/tg.py" "${TG}" & python3 "${W}/https.py" "${W}/c.pem" "${W}/k.pem" &
+TG_MODE="${W}/telegram.mode"; echo ok >"${TG_MODE}"
+python3 "${W}/tg.py" "${TG}" "${TG_MODE}" & python3 "${W}/https.py" "${W}/c.pem" "${W}/k.pem" &
 sleep 2
 
 export VPS_PLATFORM_DIR="${W}/platform" MONITOR_TELEGRAM_API="http://127.0.0.1:8099"
@@ -85,10 +96,52 @@ out="$("${P}" monitor setup --from-file "${W}/half.env" 2>&1 || true)"
 has "a token without a chat id is refused" "${out}" "set both"
 "${P}" monitor setup --from-file "${W}/in.env" >/dev/null
 out="$("${P}" monitor test 2>&1)"
-has "test sends a message" "${out}" "test message"
-has "the fake Telegram received it" "$(cat "${TG}")" "test+message"
+has "test has an explicit title" "${out}" "🧪 Telegram notification test"
+has "test cannot be mistaken for an incident" "${out}" "Test message only — no incident."
+has "test identifies the server" "${out}" "Server: $(hostname)"
+has "the fake Telegram received it" "$(cat "${TG}")" "Test+message+only"
 has "the token went in the request path only" "$(cat "${TG}")" "/bot${TOKEN}/sendMessage"
 : >"${TG}"
+
+echo "== operator notification wording"
+format_event() (
+    # shellcheck source=lib/monitor.sh
+    . "${ROOT}/lib/monitor.sh"
+    monitor_event_message "$@"
+)
+out="$(format_event alert app:couchdb 'couchdb is not healthy: couchdb is installed but not running.')"
+has "stopped CouchDB has a short title" "${out}" "🔴 CouchDB stopped"
+has "stopped CouchDB has a plain explanation" "${out}" "CouchDB is not running."
+has "application alert has a diagnostic command" "${out}" "Check: vps-platform plugin status couchdb"
+lacks "no nested plugin errors in stopped alert" "${out}" "is not healthy:"
+out="$(format_event resolved app:couchdb 'couchdb is not healthy: couchdb is installed but not running.')"
+has "recovery has a positive title" "${out}" "✅ CouchDB recovered"
+lacks "recovery does not repeat the stopped error" "${out}" "not running"
+lacks "recovery does not repeat the unhealthy error" "${out}" "not healthy"
+out="$(format_event alert app:wordpress 'wordpress is not healthy: wordpress: database not ready')"
+has "unavailable application keeps useful details" "${out}" "Details: database not ready"
+has "application names are readable" "${out}" "WordPress unavailable"
+out="$(format_event alert backup:timer 'no nightly backup is scheduled (run: sudo vps-platform backup schedule)')"
+has "missing schedule is a warning, not a service outage" "${out}" "⚠️ Nightly backups not scheduled"
+has "schedule command includes the operator" "${out}" "sudo vps-platform backup schedule --user $(id -un)"
+lacks "no unsupported promise of successful manual backups" "${out}" "Manual backups work"
+out="$(format_event alert backup:timer 'the nightly backup timer is not active')"
+has "inactive timer is distinguished from absent schedule" "${out}" "⚠️ Nightly backup timer inactive"
+out="$(
+    # shellcheck source=lib/monitor.sh
+    . "${ROOT}/lib/monitor.sh"
+    MONITOR_DIR="${W}/copy-monitor"; mkdir "${MONITOR_DIR}"
+    MONITOR_DAILY_REPORT=00:00; MONITOR_TIMEZONE=UTC
+    CHECKS=9; PROBLEM_KEYS=(backup:timer)
+    PROBLEM_MSGS=('no nightly backup is scheduled')
+    # Test the text without sending or changing the real daily marker.
+    monitor_notify() { printf '%s\n' "$1"; }
+    monitor_daily_report
+)"
+has "daily report has a clear title" "${out}" "📋 Daily report — $(hostname)"
+has "daily report counts passed checks, not all checks" "${out}" "8 checks passed · 1 issue"
+has "daily report uses the same short summary" "${out}" "⚠️ Nightly backups are not scheduled."
+lacks "daily report avoids template plurals" "${out}" "problem(s)"
 
 echo "== a healthy platform with no application"
 out="$("${P}" monitor run --details 2>&1)" && rc=0 || rc=$?
@@ -115,9 +168,9 @@ has "the application is checked through its plugin" "${out}" "ok       hello: re
 mv "${APPS}/hello/settings.env" "${W}/settings.hello"
 out="$("${P}" monitor run 2>&1)" && rc=0 || rc=$?
 has "a problem exits 1" "${rc}" 1
-has "the problem is named" "${out}" "hello is not healthy"
+has "the problem is named" "${out}" "hello unavailable"
 ok "one alert was sent" test "$(messages)" -eq 1
-has "the alert says what is wrong" "$(cat "${TG}")" "hello+is+not+healthy"
+has "the alert says what is wrong" "$(cat "${TG}")" "is+not+installed"
 out="$("${P}" monitor run 2>&1)" && rc=0 || rc=$?
 has "the next run reports it as still open" "${out}" "still open"
 ok "and sends nothing more" test "$(messages)" -eq 1
@@ -125,7 +178,7 @@ has "status lists the open problem" "$("${P}" monitor status 2>&1)" "hello is no
 mv "${W}/settings.hello" "${APPS}/hello/settings.env"
 out="$("${P}" monitor run 2>&1)" && rc=0 || rc=$?
 has "recovery exits 0" "${rc}" 0
-has "the resolution is announced" "${out}" "resolved"
+has "the resolution is announced" "${out}" "hello recovered"
 ok "one more message: the resolution" test "$(messages)" -eq 2
 "${P}" monitor run >/dev/null 2>&1
 ok "and then silence" test "$(messages)" -eq 2
@@ -202,9 +255,115 @@ printf 'MONITOR_DAILY_REPORT=00:00\n' >"${W}/rep.env"; chmod 600 "${W}/rep.env"
 "${P}" monitor setup --from-file "${W}/rep.env" >/dev/null
 "${P}" monitor run >/dev/null 2>&1
 ok "the daily report is sent" test "$(messages)" -eq $((before + 1))
-has "it says the checks passed" "$(tail -n 1 "${TG}")" "no+problem"
+has "it says the checks passed" "$(sed -n '$p' "${TG}")" "All+monitored+checks+passed"
 "${P}" monitor run >/dev/null 2>&1
 ok "and only once a day" test "$(messages)" -eq $((before + 1))
+
+echo "== delivery failures are visible and never expose secrets"
+printf 'MONITOR_DAILY_REPORT=off\n' >"${W}/rep.env"
+"${P}" monitor setup --from-file "${W}/rep.env" >/dev/null
+for mode in http-error api-error malformed empty wrong-type disconnect; do
+    echo "${mode}" >"${TG_MODE}"
+    out="$("${P}" monitor test 2>&1)" && rc=0 || rc=$?
+    has "${mode}: monitor test fails" "${rc}" 1
+    has "${mode}: delivery failure explained" "${out}" "not acknowledged"
+    lacks "${mode}: token stays hidden" "${out}" "${TOKEN}"
+    lacks "${mode}: API response stays hidden" "${out}" "secret response"
+done
+echo ok >"${TG_MODE}"
+"${P}" monitor run >/dev/null 2>&1
+
+echo "== retry an unsent alert, including in detailed mode"
+mv "${APPS}/hello/settings.env" "${W}/settings.hello"
+echo http-error >"${TG_MODE}"
+out="$("${P}" monitor run --details 2>&1)" && rc=0 || rc=$?
+has "failed alert exits 1" "${rc}" 1
+has "observed incident remains visible" "$("${P}" monitor status)" "hello is not healthy"
+has "status reports delivery failure" "$("${P}" monitor status)" "Notification delivery failed"
+ok "failed alert is not acknowledged" test ! -s "${VPS_PLATFORM_DIR}/monitor/notified"
+echo ok >"${TG_MODE}"; before="$(messages)"
+out="$("${P}" monitor run --details 2>&1)" && rc=0 || rc=$?
+has "open incident still exits 1 after successful retry" "${rc}" 1
+ok "unsent alert retried" test "$(messages)" -eq $((before + 1))
+ok "successful retry acknowledged" test -s "${VPS_PLATFORM_DIR}/monitor/notified"
+"${P}" monitor run >/dev/null 2>&1 || true
+ok "acknowledged incident not resent" test "$(messages)" -eq $((before + 1))
+
+echo "== a failed resolution remains pending, not an open incident"
+mv "${W}/settings.hello" "${APPS}/hello/settings.env"
+echo api-error >"${TG_MODE}"
+out="$("${P}" monitor run 2>&1)" && rc=0 || rc=$?
+has "healthy platform with failed resolution exits 1" "${rc}" 1
+has "status still reports real health" "$("${P}" monitor status)" "No problem open."
+ok "failed resolution keeps its acknowledgement" test -s "${VPS_PLATFORM_DIR}/monitor/notified"
+echo ok >"${TG_MODE}"; before="$(messages)"
+out="$("${P}" monitor run 2>&1)" && rc=0 || rc=$?
+has "successful resolution retry exits 0" "${rc}" 0
+ok "resolution retried once" test "$(messages)" -eq $((before + 1))
+ok "resolution acknowledgement cleared" test ! -s "${VPS_PLATFORM_DIR}/monitor/notified"
+"${P}" monitor run >/dev/null 2>&1
+ok "resolution not duplicated" test "$(messages)" -eq $((before + 1))
+lacks "successful run clears delivery warning" "$("${P}" monitor status)" "Notification delivery failed"
+
+echo "== a transient incident never delivered needs no orphan resolution"
+mv "${APPS}/hello/settings.env" "${W}/settings.hello"
+echo http-error >"${TG_MODE}"
+"${P}" monitor run >/dev/null 2>&1 || true
+mv "${W}/settings.hello" "${APPS}/hello/settings.env"
+echo ok >"${TG_MODE}"; before="$(messages)"
+"${P}" monitor run >/dev/null 2>&1
+ok "no resolution for an unsent onset" test "$(messages)" -eq "${before}"
+
+echo "== one failed alert does not duplicate another successful alert"
+mv "${APPS}/hello/settings.env" "${W}/settings.hello"
+printf 'MONITOR_DISK_THRESHOLD=0\n' >"${W}/lim.env"
+"${P}" monitor setup --from-file "${W}/lim.env" >/dev/null
+echo disk-fail >"${TG_MODE}"
+"${P}" monitor run >/dev/null 2>&1 || true
+has "successful app alert acknowledged independently" "$(cat "${VPS_PLATFORM_DIR}/monitor/notified")" "app:hello"
+lacks "failed disk alert not acknowledged" "$(cat "${VPS_PLATFORM_DIR}/monitor/notified")" "disk"
+echo ok >"${TG_MODE}"; before="$(messages)"
+"${P}" monitor run >/dev/null 2>&1 || true
+ok "only the failed alert retried" test "$(messages)" -eq $((before + 1))
+mv "${W}/settings.hello" "${APPS}/hello/settings.env"
+printf 'MONITOR_DISK_THRESHOLD=85\n' >"${W}/lim.env"
+"${P}" monitor setup --from-file "${W}/lim.env" >/dev/null
+"${P}" monitor run >/dev/null 2>&1
+
+echo "== migrate pre-upgrade state without resending open alerts"
+mv "${APPS}/hello/settings.env" "${W}/settings.hello"
+"${P}" monitor run >/dev/null 2>&1 || true
+rm "${VPS_PLATFORM_DIR}/monitor/notified"; before="$(messages)"
+"${P}" monitor run >/dev/null 2>&1 || true
+ok "old observed incidents seed acknowledged state" test "$(messages)" -eq "${before}"
+mv "${W}/settings.hello" "${APPS}/hello/settings.env"
+"${P}" monitor run >/dev/null 2>&1
+
+echo "== daily report is recorded only after successful delivery"
+printf 'MONITOR_DAILY_REPORT=00:00\n' >"${W}/rep.env"
+"${P}" monitor setup --from-file "${W}/rep.env" >/dev/null
+rm "${VPS_PLATFORM_DIR}/monitor/last_report"
+echo api-error >"${TG_MODE}"
+out="$("${P}" monitor run 2>&1)" && rc=0 || rc=$?
+has "failed daily report exits 1" "${rc}" 1
+ok "failed report does not mark today as sent" test ! -e "${VPS_PLATFORM_DIR}/monitor/last_report"
+echo ok >"${TG_MODE}"; before="$(messages)"
+"${P}" monitor run >/dev/null 2>&1
+ok "daily report retried" test "$(messages)" -eq $((before + 1))
+"${P}" monitor run >/dev/null 2>&1
+ok "daily retry not duplicated" test "$(messages)" -eq $((before + 1))
+
+echo "== no Telegram configured remains a working terminal-only monitor"
+printf 'TELEGRAM_BOT_TOKEN=\nTELEGRAM_CHAT_ID=\nMONITOR_DAILY_REPORT=off\n' >"${W}/terminal.env"
+chmod 600 "${W}/terminal.env"
+"${P}" monitor setup --from-file "${W}/terminal.env" >/dev/null
+mv "${APPS}/hello/settings.env" "${W}/settings.hello"
+before="$(messages)"
+out="$("${P}" monitor run 2>&1 || true)"
+has "terminal-only alert is printed" "${out}" "hello unavailable"
+ok "terminal-only mode makes no API request" test "$(messages)" -eq "${before}"
+mv "${W}/settings.hello" "${APPS}/hello/settings.env"
+"${P}" monitor run >/dev/null 2>&1
 
 echo "== schedule"
 out="$("${P}" monitor schedule --user nobody-here 2>&1 || true)"

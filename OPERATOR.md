@@ -248,6 +248,18 @@ Each run checks the disk, memory and load; every installed application through i
 
 It alerts **only when something changes**: one message when a problem appears, one when it is resolved, and `still open` lines in the terminal in between, so a long outage is not a stream of messages. Once a day (07:30 by default) a short report says how many checks passed. If that report stops arriving, the monitor itself has stopped.
 
+Notifications use a short event title, a `Server:` line and a plain explanation.
+For example, `🔴 CouchDB stopped` includes a status-check command;
+`✅ CouchDB recovered` describes the cleared incident without repeating the
+old failure as if it were current. Missing backup scheduling is a configuration
+warning (`⚠️ Nightly backups not scheduled`) with a command including the
+operator's `--user` argument. It does not claim that a manual backup succeeded.
+The daily report counts **passed** checks separately from open issues (for
+example, `8 checks passed · 1 issue`), followed by short issue summaries.
+`monitor test` is explicitly labelled `🧪 Telegram notification test` and
+`Test message only — no incident.` These messages remain in English; detailed
+CLI checks and saved incident diagnostics remain available for troubleshooting.
+
 Alerts always print; to also receive them on Telegram, put these keys in a `0600` file and load it:
 
 ```bash
@@ -262,6 +274,22 @@ vps-platform monitor test
 ```
 
 The token goes to Telegram through a curl configuration read from standard input, so it never appears in a command line or in the output. `sudo vps-platform backup schedule` installs the nightly backup and a restore test on the 1st of each month; without a scheduled restore test, the "restore test too old" alert would have no way to clear. A restore test that never ran is shown as a note, not an alert.
+
+**Delivery failures.** A Telegram notification is acknowledged only after a
+successful HTTP response containing JSON `"ok": true`. Transport errors, HTTP
+errors and invalid or rejected API responses make `monitor test` fail.
+`monitor run` continues its checks but exits nonzero if any notification fails;
+`monitor status` shows both the actual open problems and the last run's delivery
+failure. Pending alerts, resolutions and daily reports are retried on the next
+run (automatically only if the monitor is scheduled). Successful notifications
+are not resent just because another notification failed.
+
+The monitor reconciles current health with acknowledged incidents, rather than
+keeping an event history: an incident that clears before its first alert is
+accepted produces no orphan resolution. On upgrade, the old incident state seeds
+acknowledgements once to avoid resending every existing alert. With no Telegram
+configured, terminal-only operation is unchanged. Delivery is not exactly-once:
+if Telegram accepts a message but the response is lost, a retry can duplicate it.
 
 ## 10. Update the images
 

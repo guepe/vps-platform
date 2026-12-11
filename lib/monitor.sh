@@ -21,10 +21,10 @@ monitor_usage() {
     cat <<USAGE
 Usage: vps-platform monitor <command>
 
-  run [--details]          Run every check now; alert on changes (exit 1 if a problem is open)
-  status                   Show the problems currently open and when the monitor last ran
+  run [--details]          Run checks and retry pending notifications (exit 1 for open problems or failed delivery)
+  status                   Show open problems, last run and any notification delivery failure
   setup --from-file FILE   Store thresholds and the Telegram token (0600 file); see the operator guide
-  test                     Send a test message through the configured channel
+  test                     Send a test message; fail if Telegram does not accept it
   schedule --user NAME [--every MINUTES]
                            Install a systemd timer that runs the checks (run with sudo; default 5)
 USAGE
@@ -86,9 +86,21 @@ monitor_setup() {
 # MONITOR_TELEGRAM_API overrides the API address (used by the rehearsal).
 monitor_telegram() {
     [[ -n "${TELEGRAM_BOT_TOKEN}" && -n "${TELEGRAM_CHAT_ID}" ]] || return 0
-    printf 'url = "%s/bot%s/sendMessage"\n' "${MONITOR_TELEGRAM_API:-https://api.telegram.org}" "${TELEGRAM_BOT_TOKEN}" |
-        curl -s -o /dev/null --max-time 10 -K - --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text=$1" ||
-        log "Could not send the Telegram message." >&2
+    local reply status
+    reply="$(mktemp)" || return 1
+    # mktemp creates a private file: even a successful response contains chat data.
+    # Never print curl diagnostics or Telegram's response: either can expose secrets.
+    if status="$(printf 'url = "%s/bot%s/sendMessage"\n' "${MONITOR_TELEGRAM_API:-https://api.telegram.org}" "${TELEGRAM_BOT_TOKEN}" |
+        curl -s --fail --max-time 10 -K - -o "${reply}" -w '%{http_code}' \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text=$1" 2>/dev/null)" &&
+        [[ "${status}" == 2[0-9][0-9] ]] &&
+        python3 -I -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("ok") is True else 1)' <"${reply}" 2>/dev/null; then
+        rm -f "${reply}"
+        return 0
+    fi
+    rm -f "${reply}"
+    log "Could not send the Telegram message (transport or API failure); notification not acknowledged." >&2
+    return 1
 }
 
 monitor_notify() {
@@ -96,10 +108,86 @@ monitor_notify() {
     monitor_telegram "$1"
 }
 
+monitor_app_name() {
+    case "$1" in
+        couchdb) printf 'CouchDB' ;;
+        wordpress) printf 'WordPress' ;;
+        odoo) printf 'Odoo' ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+
+# Keep short operator summaries separate from the plugin diagnostics in state.
+monitor_issue_summary() {
+    local key="$1" msg="$2" name label
+    case "${key}" in
+        app:*)
+            name="${key#app:}"; label="$(monitor_app_name "${name}")"
+            if [[ "${msg}" == *"${name} is installed but not running."* ]]; then
+                printf '%s is not running.' "${label}"
+            else
+                printf '%s is unavailable.' "${label}"
+            fi
+            ;;
+        backup:timer)
+            if [[ "${msg}" == *"not active"* ]]; then printf 'Nightly backup timer is inactive.'
+            else printf 'Nightly backups are not scheduled.'; fi
+            ;;
+        *) printf '%s' "${msg}" ;;
+    esac
+}
+
+# One layout for terminal notifications and Telegram; observed state keeps its keys.
+monitor_event_message() {
+    local event="$1" key="$2" msg="$3" title body name label detail summary
+    summary="$(monitor_issue_summary "${key}" "${msg}")"
+    if [[ "${event}" == resolved ]]; then
+        case "${key}" in
+            app:*)
+                label="$(monitor_app_name "${key#app:}")"
+                title="✅ ${label} recovered"
+                body="The monitor no longer reports a problem with ${label}."
+                ;;
+            backup:timer)
+                title="✅ Nightly backup warning cleared"
+                body="The monitor no longer reports a scheduling problem."
+                ;;
+            *)
+                title="✅ Issue resolved"
+                body=$'The monitor no longer reports this problem.\n\nPrevious issue: '"${msg}"
+                ;;
+        esac
+    else
+        case "${key}" in
+            app:*)
+                name="${key#app:}"; label="$(monitor_app_name "${name}")"
+                title="🔴 ${label} unavailable"
+                body="${summary}"
+                if [[ "${summary}" == "${label} is not running." ]]; then
+                    title="🔴 ${label} stopped"
+                else
+                    detail="${msg#"${name} is not healthy: "}"
+                    detail="${detail#"${name}: "}"
+                    detail="${detail#"${name} "}"
+                    body+=$'\nDetails: '"${detail}"
+                fi
+                body+=$'\nCheck: vps-platform plugin status '"${name}"
+                ;;
+            backup:timer)
+                title="⚠️ Nightly backups not scheduled"
+                [[ "${msg}" != *"not active"* ]] || title="⚠️ Nightly backup timer inactive"
+                body=$'Automatic backups are not enabled.\n\nTo enable:\nsudo vps-platform backup schedule --user '"$(id -un)"
+                ;;
+            *) title="🔴 Monitoring alert"; body="${summary}" ;;
+        esac
+    fi
+    printf '%s\nServer: %s\n\n%s\n' "${title}" "$(hostname)" "${body}"
+}
+
 monitor_test() {
     monitor_load
     [[ -n "${TELEGRAM_BOT_TOKEN}" ]] || die "no Telegram channel is configured (see: vps-platform monitor setup)."
-    monitor_notify "vps-platform $(hostname): test message from the monitor."
+    monitor_notify "$(printf '🧪 Telegram notification test\nServer: %s\n\nTest message only — no incident.' "$(hostname)")"
 }
 
 # --- the checks ---
@@ -259,17 +347,25 @@ monitor_check_backups() {
 
 # monitor_alerts: alert only on a change, using the problems of the previous run.
 monitor_alerts() {
-    local state="${MONITOR_DIR}/state" prev i key msg line
-    prev="$(cat "${state}" 2>/dev/null || true)"
+    local state="${MONITOR_DIR}/state" notified="${MONITOR_DIR}/notified" prev i key msg line text failed=0
+    # Older installs only have state. Seed acknowledged incidents from it once,
+    # avoiding a flood of old alerts on upgrade. Thereafter state is observation,
+    # notified is successful delivery; an unsent onset that clears is coalesced.
+    if [[ -f "${notified}" ]]; then prev="$(cat "${notified}")"
+    else prev="$(cat "${state}" 2>/dev/null || true)"; fi
+    : >"${notified}.tmp"
     for i in "${!PROBLEM_KEYS[@]}"; do
         key="${PROBLEM_KEYS[${i}]}" msg="${PROBLEM_MSGS[${i}]}"
         if awk -F'\t' -v k="${key}" '$1 == k { found = 1 } END { exit !found }' <<<"${prev}"; then
             [[ "${DETAILS}" -eq 1 ]] || printf 'still open: %s\n' "${msg}"
+            printf '%s\t%s\n' "${key}" "${msg}" >>"${notified}.tmp"
         else
-            if [[ "${DETAILS}" -eq 1 ]]; then
-                monitor_telegram "🔴 vps-platform $(hostname): ${msg}"   # already printed by the check
+            text="$(monitor_event_message alert "${key}" "${msg}")"
+            [[ "${DETAILS}" -eq 1 ]] || printf '%s\n' "${text}"
+            if monitor_telegram "${text}"; then
+                printf '%s\t%s\n' "${key}" "${msg}" >>"${notified}.tmp"
             else
-                monitor_notify "🔴 vps-platform $(hostname): ${msg}"
+                failed=1
             fi
         fi
     done
@@ -277,32 +373,44 @@ monitor_alerts() {
         [[ -n "${key}" ]] || continue
         local still=0
         for i in "${!PROBLEM_KEYS[@]}"; do [[ "${PROBLEM_KEYS[${i}]}" == "${key}" ]] && still=1; done
-        if [[ "${still}" -eq 0 ]]; then monitor_notify "✅ vps-platform $(hostname): resolved: ${msg}"; fi
+        if [[ "${still}" -eq 0 ]]; then
+            if ! monitor_notify "$(monitor_event_message resolved "${key}" "${msg}")"; then
+                # Keep the acknowledged incident until its resolution is delivered.
+                printf '%s\t%s\n' "${key}" "${msg}" >>"${notified}.tmp"
+                failed=1
+            fi
+        fi
     done <<<"${prev}"
+    mv "${notified}.tmp" "${notified}"
     : >"${state}.tmp"
     for i in "${!PROBLEM_KEYS[@]}"; do printf '%s\t%s\n' "${PROBLEM_KEYS[${i}]}" "${PROBLEM_MSGS[${i}]}" >>"${state}.tmp"; done
     mv "${state}.tmp" "${state}"
     line="$(date -u +%FT%TZ)"
     printf '%s\n' "${line}" >"${MONITOR_DIR}/last_run"
+    return "${failed}"
 }
 
 # The first run after MONITOR_DAILY_REPORT each day: a short summary. If it stops
 # arriving, the monitor itself has stopped.
 monitor_daily_report() {
     [[ "${MONITOR_DAILY_REPORT}" != off ]] || return 0
-    local today now_hm last text
+    local today now_hm last text i issues issue_label=issues
     today="$(TZ="${MONITOR_TIMEZONE}" date +%F)"
     now_hm="$(TZ="${MONITOR_TIMEZONE}" date +%H:%M)"
     last="$(cat "${MONITOR_DIR}/last_report" 2>/dev/null || true)"
     [[ "${last}" != "${today}" && ! "${now_hm}" < "${MONITOR_DAILY_REPORT}" ]] || return 0
-    if [[ "${#PROBLEM_KEYS[@]}" -eq 0 ]]; then
-        text="✅ vps-platform $(hostname): daily report: ${CHECKS} checks, no problem."
+    issues="${#PROBLEM_KEYS[@]}"
+    [[ "${issues}" -ne 1 ]] || issue_label=issue
+    printf -v text '📋 Daily report — %s\n\n%s checks passed · %s %s' \
+        "$(hostname)" "$((CHECKS - issues))" "${issues}" "${issue_label}"
+    if [[ "${issues}" -eq 0 ]]; then
+        text+=$'\nAll monitored checks passed.'
     else
-        text="⚠️ vps-platform $(hostname): daily report: ${CHECKS} checks, ${#PROBLEM_KEYS[@]} problem(s) open:"
-        local m
-        for m in "${PROBLEM_MSGS[@]}"; do text="${text}"$'\n'"- ${m}"; done
+        for i in "${!PROBLEM_KEYS[@]}"; do
+            text+=$'\n⚠️ '"$(monitor_issue_summary "${PROBLEM_KEYS[${i}]}" "${PROBLEM_MSGS[${i}]}")"
+        done
     fi
-    monitor_notify "${text}"
+    monitor_notify "${text}" || return 1
     printf '%s\n' "${today}" >"${MONITOR_DIR}/last_report"
 }
 
@@ -321,10 +429,16 @@ monitor_run() {
     monitor_check_apps
     monitor_check_routes
     monitor_check_backups
-    monitor_alerts
-    monitor_daily_report
+    local delivery_failed=0
+    monitor_alerts || delivery_failed=1
+    monitor_daily_report || delivery_failed=1
+    if [[ "${delivery_failed}" -eq 1 ]]; then
+        printf '%s\n' "$(date -u +%FT%TZ)" >"${MONITOR_DIR}/delivery_failed"
+    else
+        rm -f "${MONITOR_DIR}/delivery_failed"
+    fi
     if [[ "${DETAILS}" -eq 1 ]]; then log "${CHECKS} checks, ${#PROBLEM_KEYS[@]} problem(s)."; fi
-    [[ "${#PROBLEM_KEYS[@]}" -eq 0 ]]
+    [[ "${#PROBLEM_KEYS[@]}" -eq 0 && "${delivery_failed}" -eq 0 ]]
 }
 
 monitor_status() {
@@ -339,6 +453,9 @@ monitor_status() {
         while IFS=$'\t' read -r _ line; do log "  - ${line}"; done <"${MONITOR_DIR}/state"
     else
         log "No problem open."
+    fi
+    if [[ -f "${MONITOR_DIR}/delivery_failed" ]]; then
+        log "Notification delivery failed at the last run; pending changes and daily reports are retried on the next run."
     fi
 }
 

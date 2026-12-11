@@ -248,6 +248,19 @@ Chaque passage contrôle le disque, la mémoire et la charge ; chaque applicatio
 
 Il n’alerte **que lorsque quelque chose change** : un message quand un problème apparaît, un quand il est résolu, et des lignes `still open` dans le terminal entre les deux, pour qu’une longue panne ne devienne pas un flot de messages. Une fois par jour (07h30 par défaut), un court compte rendu indique combien de contrôles ont réussi. S’il cesse d’arriver, c’est la surveillance elle-même qui s’est arrêtée.
 
+Les notifications ont un titre d’événement court, une ligne `Server:` et une
+explication simple. Par exemple, `🔴 CouchDB stopped` donne une commande de
+contrôle ; `✅ CouchDB recovered` annonce la fin de l’incident sans répéter
+l’ancienne panne comme si elle était encore présente. Une planification absente
+est un avertissement de configuration (`⚠️ Nightly backups not scheduled`),
+avec une commande incluant l’argument `--user` de l’opérateur. Il n’affirme pas
+qu’une sauvegarde manuelle a réussi. Le bilan compte les contrôles **réussis**
+séparément des problèmes ouverts (par exemple `8 checks passed · 1 issue`),
+puis résume les problèmes. `monitor test` porte explicitement le titre
+`🧪 Telegram notification test` et la mention `Test message only — no incident.`
+Ces messages restent en anglais ; les contrôles CLI détaillés et les diagnostics
+d’incidents conservés restent disponibles pour le dépannage.
+
 Les alertes s’affichent toujours ; pour les recevoir aussi sur Telegram, mettez ces clés dans un fichier `0600` et chargez-le :
 
 ```bash
@@ -262,6 +275,23 @@ vps-platform monitor test
 ```
 
 Le jeton part vers Telegram par une configuration curl lue sur l’entrée standard : il n’apparaît jamais sur une ligne de commande ni dans la sortie. `sudo vps-platform backup schedule` installe la sauvegarde nocturne et un test de restauration le 1er de chaque mois ; sans test de restauration planifié, l’alerte « test de restauration trop ancien » ne pourrait jamais se résoudre. Un test de restauration jamais exécuté est signalé comme une remarque, pas comme une alerte.
+
+**Échecs d’envoi.** Une notification Telegram n’est acquittée qu’après une
+réponse HTTP réussie contenant le JSON `"ok": true`. Les erreurs de transport,
+HTTP et les réponses API invalides ou refusées font échouer `monitor test`.
+`monitor run` poursuit ses contrôles mais sort en échec si un envoi échoue ;
+`monitor status` montre les vrais problèmes ouverts et l’échec d’envoi du dernier
+passage. Les alertes, résolutions et rapports quotidiens en attente sont retentés
+au prochain passage (automatiquement seulement si le moniteur est planifié).
+Un envoi réussi n’est pas répété parce qu’un autre envoi a échoué.
+
+Le moniteur rapproche la santé actuelle des incidents acquittés, sans conserver
+un historique d’événements : un incident résolu avant l’acceptation de sa première
+alerte ne génère pas de résolution orpheline. À la mise à jour, l’ancien état des
+incidents initialise une fois les acquittements pour éviter de renvoyer toutes
+les alertes existantes. Sans Telegram configuré, le fonctionnement dans le terminal
+reste inchangé. La livraison n’est pas « exactement une fois » : si Telegram
+accepte un message mais que la réponse se perd, un nouvel essai peut le dupliquer.
 
 ## 10. Mettre à jour les images
 
